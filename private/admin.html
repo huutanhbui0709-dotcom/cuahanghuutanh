@@ -2086,11 +2086,11 @@
         <div class="flex items-center gap-3.5 relative z-10">
           <div
             class="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-400 shadow-inner">
-            <i class="fa-solid fa-cart-plus text-lg"></i>
+            <i class="fa-solid fa-cart-plus text-lg" id="oc_modalIcon"></i>
           </div>
           <div>
-            <h3 class="text-base font-extrabold text-white leading-tight">Tạo đơn hàng mới</h3>
-            <p class="text-xs text-slate-400 font-medium">Chọn sản phẩm từ danh mục và nhập thông tin người nhận</p>
+            <h3 class="text-base font-extrabold text-white leading-tight" id="oc_modalTitle">Tạo đơn hàng mới</h3>
+            <p class="text-xs text-slate-400 font-medium" id="oc_modalSubtitle">Chọn sản phẩm từ danh mục và nhập thông tin người nhận</p>
           </div>
         </div>
         <button onclick="closeModal('orderCreateModal')"
@@ -2971,7 +2971,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <script src="js/admin.js?v=6.1"></script>
+  <script src="js/admin.js?v=6.2"></script>
 </body>
 
 </html>

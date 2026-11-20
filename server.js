@@ -1432,8 +1432,8 @@ app.get('/api/admin/test-email', requireAdmin, async (req, res) => {
 const ALLOWED_STATUS = ['Chờ xác nhận', 'Đã xác nhận', 'Đã huỷ'];
 
 app.put('/api/admin/orders/:id', requireAdmin, async (req, res) => {
-  const { status } = req.body || {};
-  if (!ALLOWED_STATUS.includes(status)) {
+  const { status, customer, phone, address, note, items, shippingFee } = req.body || {};
+  if (status && !ALLOWED_STATUS.includes(status)) {
     return res.status(400).json({ ok: false, message: 'Trạng thái không hợp lệ.' });
   }
 
@@ -1465,18 +1465,102 @@ app.put('/api/admin/orders/:id', requireAdmin, async (req, res) => {
 
   if (!order) return res.status(404).json({ ok: false, message: 'Không tìm thấy đơn hàng.' });
 
+  const isContentEdit = (customer !== undefined || phone !== undefined || address !== undefined || note !== undefined || items !== undefined || shippingFee !== undefined);
+
+  // Chỉ cho phép sửa nội dung nếu đơn hàng đang ở trạng thái 'Chờ xác nhận'
+  if (isContentEdit && order.status !== 'Chờ xác nhận') {
+    return res.status(400).json({ ok: false, message: 'Chỉ có thể chỉnh sửa nội dung đơn hàng khi ở trạng thái Chờ xác nhận.' });
+  }
+
+  if (customer !== undefined) {
+    const cName = String(customer).trim();
+    if (!cName) return res.status(400).json({ ok: false, message: 'Tên khách hàng không được để trống.' });
+    order.customer = cName;
+  }
+  if (phone !== undefined) {
+    const cPhone = String(phone).trim();
+    if (!cPhone) return res.status(400).json({ ok: false, message: 'Số điện thoại không được để trống.' });
+    order.phone = cPhone;
+  }
+  if (address !== undefined) {
+    order.address = String(address).trim();
+  }
+  if (note !== undefined) {
+    order.note = String(note).trim();
+  }
+
+  if (items !== undefined) {
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ ok: false, message: 'Đơn hàng phải có ít nhất 1 sản phẩm.' });
+    }
+    const orderItems = [];
+    for (const raw of items) {
+      const productId = String(raw.productId || raw.ma || '').trim();
+      const sku = String(raw.sku || raw.ma || '').trim();
+      const name = String(raw.name || raw.ten || '').trim();
+      const quantity = parseFloat(raw.quantity !== undefined ? raw.quantity : (raw.qty !== undefined ? raw.qty : 0));
+      const unitPrice = parseFloat(raw.unitPrice !== undefined ? raw.unitPrice : (raw.gia !== undefined ? raw.gia : 0));
+      const itemNote = String(raw.note || '').trim();
+      const donvi = String(raw.donvi || '').trim();
+
+      if (!productId || quantity <= 0) continue;
+
+      orderItems.push({
+        productId,
+        sku,
+        name,
+        quantity,
+        unitPrice,
+        note: itemNote,
+        ma: productId,
+        ten: name,
+        qty: quantity,
+        gia: unitPrice,
+        donvi
+      });
+    }
+    if (orderItems.length === 0) {
+      return res.status(400).json({ ok: false, message: 'Danh sách sản phẩm không hợp lệ.' });
+    }
+    order.items = orderItems;
+  }
+
+  if (shippingFee !== undefined) {
+    order.shippingFee = parseFloat(shippingFee || 0);
+  }
+
+  if (items !== undefined || shippingFee !== undefined) {
+    const sFee = parseFloat(order.shippingFee || 0);
+    const itemsTotal = (order.items || []).reduce((sum, x) => sum + (parseFloat(x.unitPrice !== undefined ? x.unitPrice : x.gia) || 0) * (parseFloat(x.quantity !== undefined ? x.quantity : x.qty) || 0), 0);
+    order.total = itemsTotal + sFee;
+    order.freeShipping = itemsTotal >= 300000;
+  }
+
   const prevStatus = order.status;
-  order.status = status;
+  if (status) {
+    order.status = status;
+  }
+
   try {
     if (IS_VERCEL) {
-      await sql`UPDATE orders SET status = ${status} WHERE id = ${req.params.id}`;
+      await sql`
+        UPDATE orders SET
+          customer = ${order.customer},
+          phone = ${order.phone},
+          address = ${order.address},
+          note = ${order.note},
+          items = ${JSON.stringify(order.items)},
+          total = ${order.total},
+          status = ${order.status}
+        WHERE id = ${req.params.id}
+      `;
     } else {
       await saveOrders(orders);
     }
 
     // Cập nhật tồn kho khi trạng thái đơn hàng thay đổi
     // 1. Từ chưa xác nhận (Chờ xác nhận / Đã huỷ) sang "Đã xác nhận": TRỪ tồn kho
-    if (prevStatus !== 'Đã xác nhận' && status === 'Đã xác nhận') {
+    if (prevStatus !== 'Đã xác nhận' && order.status === 'Đã xác nhận') {
       let productsList = [...products];
       if (IS_VERCEL) {
         try {
@@ -1505,7 +1589,7 @@ app.put('/api/admin/orders/:id', requireAdmin, async (req, res) => {
       }
     }
     // 2. Từ "Đã xác nhận" sang trạng thái khác (Đã huỷ / Chờ xác nhận): CỘNG LẠI tồn kho
-    else if (prevStatus === 'Đã xác nhận' && status !== 'Đã xác nhận') {
+    else if (prevStatus === 'Đã xác nhận' && order.status !== 'Đã xác nhận') {
       let productsList = [...products];
       if (IS_VERCEL) {
         try {
@@ -1541,10 +1625,12 @@ app.put('/api/admin/orders/:id', requireAdmin, async (req, res) => {
         vercelWaitUntil(bPromise);
       }
     } catch (e) {}
+
+    return res.json({ ok: true, message: 'Đã cập nhật đơn hàng thành công!', order });
   } catch (err) {
+    console.error('Lỗi cập nhật đơn hàng:', err);
     return res.status(500).json({ ok: false, message: 'Lỗi lưu dữ liệu.' });
   }
-  res.json({ ok: true, order });
 });
 
 app.delete('/api/admin/orders/:id', requireAdmin, async (req, res) => {

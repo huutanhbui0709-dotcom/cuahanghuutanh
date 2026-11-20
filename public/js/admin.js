@@ -3845,7 +3845,8 @@ function renderOrdersTable() {
       : ''
     }
               ${o.status === 'Chờ xác nhận'
-      ? `<button class="btn-act btn-act-confirm" title="Xác nhận đơn" onclick="updateOrderStatus('${o.id}','Đã xác nhận', this)"><i class="fa-solid fa-circle-check"></i></button>`
+      ? `<button class="btn-act btn-act-edit" title="Sửa đơn hàng" onclick="editPendingOrder('${o.id}')"><i class="fa-solid fa-pen-to-square"></i></button>
+         <button class="btn-act btn-act-confirm" title="Xác nhận đơn" onclick="updateOrderStatus('${o.id}','Đã xác nhận', this)"><i class="fa-solid fa-circle-check"></i></button>`
       : ''
     }
               ${o.status === 'Chờ xác nhận'
@@ -4197,6 +4198,10 @@ function viewOrderDetail(id) {
             </button>
           ` : ''}
           ${o.status === 'Chờ xác nhận' ? `
+            <button type="button" onclick="editPendingOrder('${o.id}');closeModal('orderDetailModal')"
+              class="px-5 py-2.5 bg-amber-500 hover:bg-amber-450 text-slate-950 font-black text-xs rounded-xl shadow-md shadow-amber-500/20 transition flex items-center gap-2 cursor-pointer active:scale-95">
+              <i class="fa-solid fa-pen-to-square"></i> Sửa đơn hàng
+            </button>
             <button type="button" onclick="updateOrderStatus('${o.id}','Đã xác nhận', this);closeModal('orderDetailModal')"
               class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center gap-2 cursor-pointer active:scale-95">
               <i class="fa-solid fa-circle-check"></i> Xác nhận đơn
@@ -7735,6 +7740,7 @@ function initSidebarState() {
 // ADMIN MANUAL ORDER CREATION LOGIC
 // =====================================================================
 let manualOrderItems = [];
+let editingOrderId = null;
 let ocCatalogPage = 1;
 const ocCatalogPageSize = 12;
 let viewMode = 'grid';
@@ -7743,22 +7749,33 @@ function createOrderFromExisting(id) {
   const o = orders.find(x => x.id === id);
   if (!o) return;
 
+  editingOrderId = null;
+
+  const titleEl = document.getElementById('oc_modalTitle');
+  if (titleEl) titleEl.textContent = 'Tạo đơn mới từ đơn cũ';
+  const subEl = document.getElementById('oc_modalSubtitle');
+  if (subEl) subEl.textContent = `Sao chép thông tin từ đơn hàng #${id} để tạo đơn mới`;
+  const iconEl = document.getElementById('oc_modalIcon');
+  if (iconEl) iconEl.className = 'fa-solid fa-copy text-lg';
+  const saveBtn = document.getElementById('btnSubmitManualOrder');
+  if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check text-slate-950"></i> Tạo đơn hàng';
+
   // Pre-fill customer info from the old order
   document.getElementById('oc_customer').value = o.customer || '';
   document.getElementById('oc_phone').value = o.phone || '';
   document.getElementById('oc_address').value = o.address || '';
   document.getElementById('oc_note').value = o.note || '';
   document.getElementById('oc_productSearch').value = '';
-  document.getElementById('oc_shippingFee').value = o.shippingFee || o.shipping || '0';
+  document.getElementById('oc_shippingFee').value = o.shippingFee !== undefined ? o.shippingFee : (o.shipping !== undefined ? o.shipping : '0');
   document.getElementById('oc_status').value = 'Đã xác nhận';
 
   // Pre-fill items from old order, preserving notes
   manualOrderItems = (o.items || []).map(item => ({
-    ma: item.ma,
-    ten: item.ten,
+    ma: item.ma || item.sku || item.productId,
+    ten: item.ten || item.name,
     donvi: item.donvi || 'Cái',
-    qty: Number(item.qty) || 1,
-    gia: Number(item.gia) || 0,
+    qty: Number(item.qty !== undefined ? item.qty : item.quantity) || 1,
+    gia: Number(item.gia !== undefined ? item.gia : item.unitPrice) || 0,
     image: item.image,
     note: item.note || ''
   }));
@@ -7787,6 +7804,17 @@ function createOrderFromExisting(id) {
 }
 
 function showCreateOrderModal() {
+  editingOrderId = null;
+
+  const titleEl = document.getElementById('oc_modalTitle');
+  if (titleEl) titleEl.textContent = 'Tạo đơn hàng mới';
+  const subEl = document.getElementById('oc_modalSubtitle');
+  if (subEl) subEl.textContent = 'Chọn sản phẩm từ danh mục và nhập thông tin người nhận';
+  const iconEl = document.getElementById('oc_modalIcon');
+  if (iconEl) iconEl.className = 'fa-solid fa-cart-plus text-lg';
+  const saveBtn = document.getElementById('btnSubmitManualOrder');
+  if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check text-slate-950"></i> Lưu đơn hàng';
+
   document.getElementById('oc_customer').value = '';
   document.getElementById('oc_phone').value = '';
   document.getElementById('oc_address').value = '';
@@ -7815,6 +7843,73 @@ function showCreateOrderModal() {
   if (stockSelect) stockSelect.value = '';
 
   // Hiển thị catalog sản phẩm đầy đủ ban đầu
+  searchProductsForOrderCreation('');
+  renderManualOrderItems();
+
+  document.getElementById('orderCreateModal').classList.add('open');
+}
+
+function editPendingOrder(id) {
+  const o = orders.find(x => x.id === id);
+  if (!o) {
+    showToast('<i class="fa-solid fa-triangle-exclamation"></i> Không tìm thấy đơn hàng.', 'error');
+    return;
+  }
+
+  if (o.status !== 'Chờ xác nhận') {
+    showToast('<i class="fa-solid fa-triangle-exclamation"></i> Chỉ có thể chỉnh sửa đơn hàng đang ở trạng thái "Chờ xác nhận".', 'warning');
+    return;
+  }
+
+  editingOrderId = id;
+
+  // Header styling for editing
+  const titleEl = document.getElementById('oc_modalTitle');
+  if (titleEl) titleEl.textContent = `Chỉnh sửa đơn hàng [#${o.id}]`;
+  const subEl = document.getElementById('oc_modalSubtitle');
+  if (subEl) subEl.textContent = 'Chỉnh sửa thông tin khách hàng, số lượng và giá sản phẩm trước khi xác nhận';
+  const iconEl = document.getElementById('oc_modalIcon');
+  if (iconEl) iconEl.className = 'fa-solid fa-pen-to-square text-lg';
+  const saveBtn = document.getElementById('btnSubmitManualOrder');
+  if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk text-slate-950"></i> Cập nhật đơn hàng';
+
+  // Điền thông tin cũ vào form
+  document.getElementById('oc_customer').value = o.customer || '';
+  document.getElementById('oc_phone').value = o.phone || '';
+  document.getElementById('oc_address').value = o.address || '';
+  document.getElementById('oc_note').value = o.note || '';
+  document.getElementById('oc_productSearch').value = '';
+  document.getElementById('oc_shippingFee').value = o.shippingFee !== undefined ? o.shippingFee : (o.shipping !== undefined ? o.shipping : '0');
+  document.getElementById('oc_status').value = o.status || 'Chờ xác nhận';
+
+  // Điền sản phẩm vào giỏ
+  manualOrderItems = (o.items || []).map(item => ({
+    ma: item.ma || item.sku || item.productId,
+    ten: item.ten || item.name,
+    donvi: item.donvi || 'Cái',
+    qty: Number(item.qty !== undefined ? item.qty : item.quantity) || 1,
+    gia: Number(item.gia !== undefined ? item.gia : item.unitPrice) || 0,
+    image: item.image,
+    note: item.note || ''
+  }));
+
+  ocCatalogPage = 1;
+
+  const catSelect = document.getElementById('oc_categoryFilter');
+  if (catSelect) {
+    catSelect.innerHTML = '<option value="">Danh mục</option>';
+    const categories = [...new Set(products.map(p => p.loai).filter(Boolean))];
+    categories.forEach(cat => {
+      const opt = document.createElement('option');
+      opt.value = cat;
+      opt.textContent = cat;
+      catSelect.appendChild(opt);
+    });
+  }
+
+  const stockSelect = document.getElementById('oc_stockFilter');
+  if (stockSelect) stockSelect.value = '';
+
   searchProductsForOrderCreation('');
   renderManualOrderItems();
 
@@ -8302,9 +8397,16 @@ async function submitManualOrder() {
     donvi: item.donvi
   }));
 
+  const isEditing = !!editingOrderId;
+  const currentOrderId = editingOrderId;
+  const url = isEditing
+    ? '/api/admin/orders/' + encodeURIComponent(currentOrderId)
+    : '/api/admin/orders';
+  const method = isEditing ? 'PUT' : 'POST';
+
   try {
-    const res = await adminFetch('/api/admin/orders', {
-      method: 'POST',
+    const res = await adminFetch(url, {
+      method: method,
       headers: {
         'Content-Type': 'application/json'
       },
@@ -8316,7 +8418,7 @@ async function submitManualOrder() {
         items: payloadItems,
         shippingFee: isNaN(shippingFee) ? 0 : shippingFee,
         status,
-        isManualOrder: true
+        isManualOrder: !isEditing
       })
     });
 
@@ -8325,13 +8427,29 @@ async function submitManualOrder() {
       throw new Error(data.message || 'Lỗi lưu đơn hàng.');
     }
 
-    showToast('<i class="fa-solid fa-circle-check"></i> Tạo đơn hàng thủ công thành công! <a href="#" onclick="viewOrderDetail(\'' + data.orderId + '\'); return false;" style="color: #60a5fa; text-decoration: underline; margin-left: 8px; font-weight: bold;">Xem chi tiết</a>', 'success');
-    closeModal('orderCreateModal');
+    if (isEditing) {
+      showToast(`<i class="fa-solid fa-circle-check"></i> Cập nhật đơn hàng <strong>#${currentOrderId}</strong> thành công!`, 'success');
+      editingOrderId = null;
+      closeModal('orderCreateModal');
 
-    await loadOrders();
-    renderOrdersTable();
-    await loadProducts();
-    if (typeof renderAdminTable === 'function') renderAdminTable();
+      await loadOrders();
+      renderOrdersTable();
+      await loadProducts();
+      if (typeof renderAdminTable === 'function') renderAdminTable();
+      if (typeof sk_filterAndRender === 'function') sk_filterAndRender();
+
+      // Mở lại modal chi tiết để admin thấy thông tin mới nhất
+      viewOrderDetail(currentOrderId);
+    } else {
+      showToast('<i class="fa-solid fa-circle-check"></i> Tạo đơn hàng thủ công thành công! <a href="#" onclick="viewOrderDetail(\'' + data.orderId + '\'); return false;" style="color: #60a5fa; text-decoration: underline; margin-left: 8px; font-weight: bold;">Xem chi tiết</a>', 'success');
+      closeModal('orderCreateModal');
+
+      await loadOrders();
+      renderOrdersTable();
+      await loadProducts();
+      if (typeof renderAdminTable === 'function') renderAdminTable();
+      if (typeof sk_filterAndRender === 'function') sk_filterAndRender();
+    }
 
   } catch (err) {
     console.error('Lỗi khi lưu đơn hàng:', err);
