@@ -2114,3 +2114,81 @@ html.dark #inventoryBulkDeleteBtn * {
 
 
 
+
+/* ===================================================
+   RESPONSIVE ORDERS TABLE
+   Hiển thị toàn bộ bảng đơn hàng mà không cần cuộn ngang.
+   Trên màn hình nhỏ: ẩn cột SĐT, Địa chỉ; thu gọn cột còn lại.
+   =================================================== */
+
+/* Wrapper không có overflow-x để không tạo thanh cuộn ngang */
+.orders-table-wrap {
+  overflow: hidden;
+  width: 100%;
+}
+
+/* Bảng mở rộng toàn bộ chiều rộng container */
+.orders-resp-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+/* Phân bổ % cho từng cột ở màn hình đầy đủ (>= 1024px) */
+.orders-resp-table .ord-col-num   { width: 28px; text-align: center; }
+.orders-resp-table .ord-col-id    { width: 10%; }
+.orders-resp-table .ord-col-cust  { width: 13%; }
+.orders-resp-table .ord-col-phone { width: 10%; }
+.orders-resp-table .ord-col-addr  { width: 14%; }
+.orders-resp-table .ord-col-items { width: 5%;  text-align: center; }
+.orders-resp-table .ord-col-total { width: 11%; }
+.orders-resp-table .ord-col-date  { width: 10%; text-align: center; }
+.orders-resp-table .ord-col-status{ width: 10%; text-align: center; }
+.orders-resp-table .ord-col-act   { text-align: center; }
+
+/* Cho phép cột thao tác wrap các nút xuống hàng thay vì tràn ra ngoài */
+.orders-resp-table .ord-col-act .row-actions.order-actions {
+  flex-wrap: wrap;
+  width: auto;
+  min-width: unset;
+  justify-content: center;
+  gap: 3px;
+}
+
+/* Màn hình trung bình (tablet: 768px – 1023px):
+   Ẩn cột SĐT, thu hẹp địa chỉ */
+@media (max-width: 1023px) {
+  .orders-resp-table .ord-col-phone { display: none; }
+  .orders-resp-table .ord-col-addr  { width: 12%; }
+  .orders-resp-table .ord-col-cust  { width: 15%; }
+  .orders-resp-table .ord-col-id    { width: 11%; }
+  .orders-resp-table .ord-col-total { width: 12%; }
+  .orders-resp-table .ord-col-date  { width: 10%; }
+}
+
+/* Màn hình nhỏ (mobile: < 768px):
+   Ẩn thêm cột Địa chỉ, Ngày đặt; thu gọn tối đa */
+@media (max-width: 767px) {
+  .orders-resp-table .ord-col-addr  { display: none; }
+  .orders-resp-table .ord-col-date  { display: none; }
+  .orders-resp-table .ord-col-num   { display: none; }
+  .orders-resp-table .ord-col-id    { width: 20%; font-size: .72rem; }
+  .orders-resp-table .ord-col-cust  { width: 22%; }
+  .orders-resp-table .ord-col-items { width: 8%; }
+  .orders-resp-table .ord-col-total { width: 18%; font-size: .75rem; }
+  .orders-resp-table .ord-col-status{ width: 18%; font-size: .72rem; }
+  .orders-resp-table .ord-col-act   { width: auto; }
+  /* Badge trạng thái gọn hơn trên mobile */
+  .orders-resp-table .ord-col-status .badge {
+    font-size: .65rem;
+    padding: 2px 5px;
+  }
+  /* Nút thao tác nhỏ hơn trên mobile */
+  .orders-resp-table .ord-col-act .btn-act {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    min-height: 24px;
+    font-size: .72rem;
+  }
+}

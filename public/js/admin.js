@@ -3796,30 +3796,30 @@ function renderOrdersTable() {
   const pagedOrders = list.slice((orderPage - 1) * ORDERS_PER_PAGE, orderPage * ORDERS_PER_PAGE);
 
   document.getElementById('ordersTable').innerHTML = `
-    <table class="w-full text-xs">
+    <table class="orders-resp-table w-full text-xs">
       <thead>
         <tr>
-          <th style="width:30px;text-align:center">#</th>
-          <th style="white-space:nowrap">Mã đơn</th>
-          <th>Khách hàng</th>
-          <th style="white-space:nowrap">SĐT</th>
-          <th>Địa chỉ</th>
-          <th style="white-space:nowrap;text-align:center">Sản phẩm</th>
-          <th style="white-space:nowrap">Tổng tiền</th>
-          <th style="white-space:nowrap;text-align:center">Ngày đặt</th>
-          <th style="white-space:nowrap;text-align:center">Trạng thái</th>
-          <th style="white-space:nowrap;text-align:center;width:145px">Thao tác</th>
+          <th style="width:28px;text-align:center" class="ord-col-num">#</th>
+          <th style="white-space:nowrap" class="ord-col-id">Mã đơn</th>
+          <th class="ord-col-cust">Khách hàng</th>
+          <th style="white-space:nowrap" class="ord-col-phone">SĐT</th>
+          <th class="ord-col-addr">Địa chỉ</th>
+          <th style="white-space:nowrap;text-align:center" class="ord-col-items">SP</th>
+          <th style="white-space:nowrap" class="ord-col-total">Tổng tiền</th>
+          <th style="white-space:nowrap;text-align:center" class="ord-col-date">Ngày đặt</th>
+          <th style="white-space:nowrap;text-align:center" class="ord-col-status">Trạng thái</th>
+          <th style="text-align:center" class="ord-col-act">Thao tác</th>
         </tr>
       </thead>
       <tbody>${pagedOrders.map((o, i) => `
         <tr class="order-row">
-          <td style="color:var(--muted);font-size:.75rem;text-align:center">${(orderPage - 1) * ORDERS_PER_PAGE + i + 1}</td>
-          <td style="white-space:nowrap;font-weight:700">${o.id}</td>
-          <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${o.customer}">${o.customer}</td>
-          <td style="white-space:nowrap;font-family:monospace;font-size:.78rem">${o.phone}</td>
-          <td style="max-width:120px;font-size:.78rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${o.address}">${o.address}</td>
-          <td style="white-space:nowrap;text-align:center"><span class="order-detail font-bold" style="font-size:.78rem">${o.items.length} SP</span></td>
-          <td style="white-space:nowrap;font-weight:700;color:var(--primary);font-size:.8rem">
+          <td style="color:var(--muted);font-size:.75rem;text-align:center" class="ord-col-num">${(orderPage - 1) * ORDERS_PER_PAGE + i + 1}</td>
+          <td style="white-space:nowrap;font-weight:700" class="ord-col-id">${o.id}</td>
+          <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${o.customer}" class="ord-col-cust">${o.customer}</td>
+          <td style="white-space:nowrap;font-family:monospace;font-size:.78rem" class="ord-col-phone">${o.phone}</td>
+          <td style="font-size:.78rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${o.address}" class="ord-col-addr">${o.address}</td>
+          <td style="white-space:nowrap;text-align:center" class="ord-col-items"><span class="order-detail font-bold" style="font-size:.78rem">${o.items.length} SP</span></td>
+          <td style="white-space:nowrap;font-weight:700;color:var(--primary);font-size:.8rem" class="ord-col-total">
             <div>${formatPrice(o.total)}</div>
             ${(o.freeShipping || o.total >= 300000) ? `
               <div class="mt-0.5">
@@ -3829,9 +3829,9 @@ function renderOrdersTable() {
               </div>
             ` : ''}
           </td>
-          <td style="white-space:nowrap;text-align:center">${formatOrderDate(o.createdAt)}</td>
-          <td style="white-space:nowrap;text-align:center"><span class="badge ${statusBadge(o.status)}">${o.status}</span></td>
-          <td style="white-space:nowrap;text-align:center">
+          <td style="white-space:nowrap;text-align:center" class="ord-col-date">${formatOrderDate(o.createdAt)}</td>
+          <td style="white-space:nowrap;text-align:center" class="ord-col-status"><span class="badge ${statusBadge(o.status)}">${o.status}</span></td>
+          <td style="text-align:center" class="ord-col-act">
             <div class="row-actions order-actions">
               <button class="btn-act btn-act-view" title="Xem chi tiết" onclick="viewOrderDetail('${o.id}')">
                 <i class="fa-solid fa-eye"></i>
