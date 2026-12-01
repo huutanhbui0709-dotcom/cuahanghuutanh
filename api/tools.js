@@ -22,6 +22,12 @@ const sql = dbUrl ? neon(dbUrl, { fullResults: true }) : null;
 
 // ── Storage (Cloudflare R2) ───────────────────────────────────────────
 const { uploadImageFile, listFiles } = require('../lib/storage');
+const {
+  detectWorksheetAndHeaders,
+  detectDataStartRow,
+  NEW_PRODUCTS_SCHEMA,
+  INVENTORY_IMPORT_SCHEMA,
+} = require('../lib/misa-template');
 
 const IS_VERCEL = !!process.env.VERCEL;
 const SESSION_SECRET = process.env.SESSION_SECRET || 'change-this-secret-please';
@@ -1158,7 +1164,21 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
     const ExcelJS = require('exceljs');
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.readFile(templatePath);
-    let worksheet = workbook.getWorksheet(1);
+
+    const detected = detectWorksheetAndHeaders(workbook, INVENTORY_IMPORT_SCHEMA, {
+      preferredSheetNames: ['nhap kho'],
+      minMatchedFields: 4,
+    });
+
+    let worksheet = detected ? detected.worksheet : workbook.getWorksheet(1);
+    const headerRowNumber = detected ? detected.headerRowNumber : 8;
+    const colIndices = detected ? detected.colMap : {
+      importType: 1, date: 2, serial: 3, supplierCode: 4, supplierName: 5, description: 6,
+      paymentMethod: 7, productCode: 8, productName: 9, warehouseCode: 12,
+      unit: 14, quantity: 15, price: 16, amount: 17,
+      discountPercent: 18, discountAmount: 19, taxPercent: 20, taxAmount: 21, paymentAmount: 22
+    };
+    const dataStartRow = detectDataStartRow(worksheet, headerRowNumber, colIndices);
 
     const suppliersList = suppliers;
     const systemProducts = products;
@@ -1168,57 +1188,10 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
       return str.toLowerCase().replace(/\s+/g, ' ').replace(/[.,-]/g, '').trim();
     };
 
-    let headerRowNumber = 8;
-    let colIndices = {
-      date: 2, serial: 3, supplierCode: 4, supplierName: 5, description: 6,
-      paymentMethod: 7, productCode: 8, productName: 9, warehouseCode: 12,
-      unit: 14, quantity: 15, price: 16, amount: 17,
-      discountPercent: 18, discountAmount: 19, taxPercent: 20, taxAmount: 21, paymentAmount: 22
-    };
-
-    const headerRow = worksheet.getRow(8);
-    headerRow.eachCell((cell, colNumber) => {
-      let rawVal = '';
-      if (cell.value && cell.value.richText) {
-        rawVal = cell.value.richText.map(rt => rt.text).join('');
-      } else {
-        rawVal = String(cell.value || '');
-      }
-      const val = rawVal.toLowerCase().trim();
-      if (val.includes('tên') && (val.includes('sản phẩm') || val.includes('hàng') || val.includes('vật tư'))) colIndices.productName = colNumber;
-      if (val.includes('đơn vị tính') || val === 'đvt') colIndices.unit = colNumber;
-      if (val.includes('số lượng')) colIndices.quantity = colNumber;
-      if (val.includes('đơn giá')) colIndices.price = colNumber;
-      if (val.includes('thành tiền')) colIndices.amount = colNumber;
-      if (val === 'ngày' || val.includes('ngày chứng từ') || val.includes('ngày hóa đơn') || val.includes('ngày ct')) colIndices.date = colNumber;
-      if (val.includes('số chứng từ') || val.includes('số hóa đơn') || val.includes('ký hiệu')) colIndices.serial = colNumber;
-      if (val.includes('mã đối tượng') || val.includes('mã nhà cung cấp') || val.includes('mã khách')) colIndices.supplierCode = colNumber;
-      if (val.includes('tên đối tượng') || val.includes('tên nhà cung cấp') || val.includes('tên khách')) colIndices.supplierName = colNumber;
-      if (val.includes('mã sản phẩm') || val.includes('mã hàng') || val.includes('mã vật tư')) colIndices.productCode = colNumber;
-      if (val.includes('hình thức') || val === 'hình thức thanh toán') colIndices.paymentMethod = colNumber;
-      if (val.includes('thuế suất') || val === 'thuế (%)' || val === '% thuế') colIndices.taxPercent = colNumber;
-      if (val.includes('tiền thuế') || val.includes('thuế gtgt')) {
-        if (!val.includes('suất') && !val.includes('%')) colIndices.taxAmount = colNumber;
-      }
-    });
-
-    colIndices.date = colIndices.date || 2;
-    colIndices.serial = colIndices.serial || 3;
-    colIndices.supplierCode = colIndices.supplierCode || 4;
-    colIndices.supplierName = colIndices.supplierName || 5;
-    colIndices.description = colIndices.description || 6;
-    colIndices.paymentMethod = colIndices.paymentMethod || 7;
-    colIndices.productCode = colIndices.productCode || 8;
-    colIndices.productName = colIndices.productName || 9;
-    colIndices.warehouseCode = colIndices.warehouseCode || 12;
-    colIndices.unit = colIndices.unit || 14;
-    colIndices.quantity = colIndices.quantity || 15;
-    colIndices.price = colIndices.price || 16;
-    colIndices.amount = colIndices.amount || 17;
-
-    const _row9 = worksheet.getRow(9);
-    const defaultColA = _row9.getCell(1).value;
-    const defaultColL = _row9.getCell(colIndices.warehouseCode || 12).value;
+    const sampleRow = worksheet.getRow(dataStartRow);
+    const importTypeCol = colIndices.importType || 1;
+    const defaultImportType = sampleRow.getCell(importTypeCol).value;
+    const defaultWarehouseCode = colIndices.warehouseCode ? sampleRow.getCell(colIndices.warehouseCode).value : null;
 
     worksheet.eachRow({ includeEmpty: true }, (row) => {
       row.eachCell({ includeEmpty: true }, (cell) => {
@@ -1231,17 +1204,19 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
 
     const _cleanBuf = await workbook.xlsx.writeBuffer();
     await workbook.xlsx.load(_cleanBuf);
-    worksheet = workbook.getWorksheet(1);
+    worksheet = detected
+      ? (workbook.getWorksheet(detected.worksheet.name) || workbook.getWorksheet(1))
+      : workbook.getWorksheet(1);
 
-    const firstDataRow = worksheet.getRow(9);
+    const firstDataRow = worksheet.getRow(dataStartRow);
     const lastTemplateRow = worksheet.rowCount;
-    for (let r = 9; r <= lastTemplateRow; r++) {
+    for (let r = dataStartRow; r <= lastTemplateRow; r++) {
       const tplRow = worksheet.getRow(r);
       tplRow.eachCell({ includeEmpty: true }, (cell) => { cell.value = null; });
       tplRow.commit();
     }
 
-    let currentRow = headerRowNumber + 1;
+    let currentRow = dataStartRow;
 
     for (const inv of invoices) {
       const sellerNameNormalized = normalizeName(inv.sellerName);
@@ -1271,7 +1246,7 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
         const p = invProducts[pIdx];
         const row = worksheet.getRow(currentRow);
 
-        if (currentRow > 9) {
+        if (currentRow > dataStartRow) {
           row.height = firstDataRow.height;
           firstDataRow.eachCell({ includeEmpty: true }, (srcCell, colNumber) => {
             const destCell = row.getCell(colNumber);
@@ -1280,8 +1255,8 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
           });
         }
 
-        row.getCell(1).value = defaultColA;
-        if (colIndices.warehouseCode) row.getCell(colIndices.warehouseCode).value = defaultColL;
+        if (colIndices.importType || !detected) row.getCell(importTypeCol).value = defaultImportType;
+        if (colIndices.warehouseCode) row.getCell(colIndices.warehouseCode).value = defaultWarehouseCode;
         if (colIndices.date) row.getCell(colIndices.date).value = dateStr;
 
         const invoiceNumStripped = inv.invoiceNumber ? String(inv.invoiceNumber).replace(/^0+/, '') : '';
@@ -1391,17 +1366,30 @@ app.post('/api/tools/export-new-products', requireAdmin, async (req, res) => {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.readFile(templatePath);
 
-    let worksheet = workbook.worksheets.find(ws => {
-      const n = ws.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
-      return n.startsWith('tep nhap khau') || n.startsWith('tep_nhap_khau');
+    const detected = detectWorksheetAndHeaders(workbook, NEW_PRODUCTS_SCHEMA, {
+      preferredSheetNames: ['tep nhap khau', 'tep_nhap_khau', 'nhap khau'],
+      excludeSheetKeywords: ['huong dan'],
+      minMatchedFields: 3,
     });
-    if (!worksheet) {
-      worksheet = workbook.worksheets.find(ws => {
-        const n = ws.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
-        return n.includes('nhap khau') && !n.includes('huong dan');
+
+    if (!detected) {
+      return res.status(500).json({
+        ok: false,
+        message: 'Không nhận diện được bảng tiêu đề cột trong file mẫu Nhap_khau_hang_hoa.xlsx.',
       });
     }
-    if (!worksheet) worksheet = workbook.getWorksheet(2) || workbook.getWorksheet(1);
+
+    const worksheet = detected.worksheet;
+    const colMap = detected.colMap;
+    const dataStartRow = detectDataStartRow(worksheet, detected.headerRowNumber, colMap);
+
+    const missingRequired = ['productType', 'productCode', 'productName', 'price', 'unit'].filter(k => !colMap[k]);
+    if (missingRequired.length > 0) {
+      return res.status(500).json({
+        ok: false,
+        message: `File mẫu thiếu các cột bắt buộc (${missingRequired.join(', ')}). Vui lòng kiểm tra lại tiêu đề cột trong template MISA.`,
+      });
+    }
 
     function generateSku(str) {
       if (!str) return 'SPMOI';
@@ -1414,17 +1402,35 @@ app.post('/api/tools/export-new-products', requireAdmin, async (req, res) => {
       return sku || 'SPMOI';
     }
 
-    const sourceRow = worksheet.getRow(6);
-    const sourceMap = {};
-    const maxCol = worksheet.columnCount || 58;
-    for (let c = 1; c <= maxCol; c++) {
-      const val = sourceRow.getCell(c).value;
-      if (val !== null && val !== undefined) sourceMap[c] = val;
-    }
-    delete sourceMap[5];
+    // Lưu giá trị mặc định từ dòng mẫu đầu tiên (vd: thuế GTGT, thuế TNCN, nhóm ngành nghề...)
+    // nhưng loại trừ các cột thông tin riêng của sản phẩm mẫu.
+    const productSpecificCols = new Set(
+      [
+        colMap.productType,
+        colMap.productCode,
+        colMap.barcode,
+        colMap.parentCode,
+        colMap.productName,
+        colMap.price,
+        colMap.unit,
+        colMap.invoiceProductName,
+        colMap.imageUrl,
+        colMap.description,
+      ].filter(Boolean)
+    );
 
-    const originalRowCount = worksheet.rowCount;
-    let currentLine = 6;
+    const sourceRow = worksheet.getRow(dataStartRow);
+    const sourceMap = {};
+    const maxCol = Math.max(worksheet.columnCount || 0, worksheet.actualColumnCount || 0, 65);
+    for (let c = 1; c <= maxCol; c++) {
+      if (productSpecificCols.has(c)) continue;
+      const val = sourceRow.getCell(c).value;
+      if (val !== null && val !== undefined && val !== '') {
+        sourceMap[c] = val;
+      }
+    }
+
+    let currentLine = dataStartRow;
 
     for (let i = 0; i < newProducts.length; i++) {
       const p = newProducts[i];
@@ -1448,22 +1454,27 @@ app.post('/api/tools/export-new-products', requireAdmin, async (req, res) => {
       const pName = p.name !== undefined && p.name !== null ? String(p.name).trim() : '';
       const pUnit = p.unit !== undefined && p.unit !== null ? String(p.unit).trim() : '';
 
-      row.getCell(3).value = 'Hàng hóa không có thuộc tính';
-      row.getCell(4).value = pCode;
-      row.getCell(5).value = null;
-      row.getCell(7).value = pName;
-      row.getCell(8).value = Math.round(priceVal);
-      row.getCell(9).value = pUnit;
+      if (colMap.productType) row.getCell(colMap.productType).value = 'Hàng hóa không có thuộc tính';
+      if (colMap.productCode) row.getCell(colMap.productCode).value = pCode;
+      if (colMap.barcode) row.getCell(colMap.barcode).value = null;
+      if (colMap.parentCode) row.getCell(colMap.parentCode).value = null;
+      if (colMap.productName) row.getCell(colMap.productName).value = pName;
+      if (colMap.price) row.getCell(colMap.price).value = Math.round(priceVal);
+      if (colMap.unit) row.getCell(colMap.unit).value = pUnit;
+
       row.commit();
       currentLine++;
     }
 
-    for (let r = currentLine; r <= originalRowCount; r++) {
-      const row = worksheet.getRow(r);
-      const colCount = worksheet.columnCount || 20;
-      for (let c = 1; c <= colCount; c++) row.getCell(c).value = null;
-      row.commit();
-    }
+    // Xóa dữ liệu thừa ở các dòng mẫu phía dưới (nếu template có nhiều dòng ví dụ)
+    worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+      if (rowNumber >= currentLine) {
+        for (let c = 1; c <= maxCol; c++) {
+          if (row.getCell(c).value !== null) row.getCell(c).value = null;
+        }
+        row.commit();
+      }
+    });
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename=Danh_sach_hang_hoa_moi_MISA.xlsx');
