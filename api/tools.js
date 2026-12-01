@@ -28,6 +28,7 @@ const {
   NEW_PRODUCTS_SCHEMA,
   INVENTORY_IMPORT_SCHEMA,
 } = require('../lib/misa-template');
+const { parseInvoiceDirectly } = require('../lib/invoice-parser');
 
 const IS_VERCEL = !!process.env.VERCEL;
 const SESSION_SECRET = process.env.SESSION_SECRET || 'change-this-secret-please';
@@ -333,503 +334,7 @@ app.use(async (req, res, next) => {
   }
 });
 
-// ── Hàm bốc tách hóa đơn trực tiếp (không dùng AI) ──────────────────────
-function parseVnNumber(str) {
-  if (!str) return 0;
-  let clean = String(str).trim();
-  const lastDot = clean.lastIndexOf('.');
-  const lastComma = clean.lastIndexOf(',');
-  if (lastDot > lastComma) {
-    clean = clean.replace(/,/g, '');
-    const parts = clean.split('.');
-    if (parts.length > 2) clean = parts.join('');
-    else if (parts.length === 2 && parts[1].length === 3) clean = parts.join('');
-  } else if (lastComma > lastDot) {
-    clean = clean.replace(/\./g, '');
-    const parts = clean.split(',');
-    if (parts.length > 2) clean = parts.join('');
-    else if (parts.length === 2 && parts[1].length === 3) clean = parts.join('');
-    else clean = clean.replace(/,/g, '.');
-  } else {
-    clean = clean.replace(/[.,]/g, '');
-  }
-  return parseFloat(clean) || 0;
-}
-
-function parseSingleXmlInvoice(xmlStr) {
-  if (!xmlStr || typeof xmlStr !== 'string') return null;
-
-  const getTag = (tag, str) => {
-    const m = str.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
-    return m ? m[1].trim() : '';
-  };
-
-  const getTagAny = (tags, str) => {
-    for (const t of tags) {
-      const v = getTag(t, str);
-      if (v) return v;
-    }
-    return '';
-  };
-
-  // Thông tin chung
-  const ttChung = getTagAny(['TTChung', 'InvoiceHeader'], xmlStr) || xmlStr;
-  let khmshd = getTagAny(['KHMSHDon', 'MauSo'], ttChung);
-  let khhd = getTagAny(['KHHDon', 'KyHieu'], ttChung);
-  let serial = khmshd && khhd ? (khhd.startsWith(khmshd) ? khhd : khmshd + khhd) : (khhd || khmshd || '');
-  let invoiceNumber = getTagAny(['SHDon', 'SoHoaDon', 'InvoiceNumber', 'SoHD'], ttChung);
-  if (invoiceNumber) invoiceNumber = invoiceNumber.padStart(7, '0');
-
-  // Ngày lập
-  const nlap = getTagAny(['NLap', 'NgayLap', 'InvoiceDate', 'NgayHD'], ttChung);
-  let invoiceDate = { date: '', month: '', year: '' };
-  if (nlap) {
-    const mDate = nlap.match(/(\d{4})-(\d{1,2})-(\d{1,2})/) || nlap.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
-    if (mDate) {
-      if (mDate[1].length === 4) {
-        invoiceDate = { year: mDate[1], month: mDate[2].padStart(2, '0'), date: mDate[3].padStart(2, '0') };
-      } else {
-        invoiceDate = { date: mDate[1].padStart(2, '0'), month: mDate[2].padStart(2, '0'), year: mDate[3] };
-      }
-    }
-  }
-
-  // Người bán
-  const nBan = getTagAny(['NBan', 'Seller', 'NguoiBan'], xmlStr) || xmlStr;
-  const sellerName = getTagAny(['Ten', 'TenNBan', 'SellerName', 'Name'], nBan);
-  const taxCode = getTagAny(['MST', 'MSTNBan', 'SellerTaxCode', 'TaxCode'], nBan);
-
-  // Danh sách sản phẩm
-  const products = [];
-  const hhdRegex = /<(?:HHDVu|ChiTietHHDVu|InvoiceItem|Item)[^>]*>([\s\S]*?)<\/(?:HHDVu|ChiTietHHDVu|InvoiceItem|Item)>/gi;
-  let itemMatch;
-  while ((itemMatch = hhdRegex.exec(xmlStr)) !== null) {
-    const itemBlock = itemMatch[1];
-    const name = getTagAny(['THHVu', 'TenHHDVu', 'ItemName', 'Ten'], itemBlock);
-    if (!name) continue;
-    const code = getTagAny(['MHHDVu', 'MaHHDVu', 'ItemCode', 'Ma'], itemBlock);
-    const unit = getTagAny(['DVTinh', 'DonViTinh', 'Unit'], itemBlock) || 'Cái';
-    const quantity = parseFloat(getTagAny(['SLuong', 'SoLuong', 'Quantity'], itemBlock).replace(/,/g, '.')) || 0;
-    const price = Math.round(parseFloat(getTagAny(['DGia', 'DonGia', 'Price'], itemBlock).replace(/,/g, '.')) || 0);
-    const amount = Math.round(parseFloat(getTagAny(['ThTien', 'ThanhTien', 'Amount'], itemBlock).replace(/,/g, '.')) || (quantity * price));
-
-    let tsuatStr = getTagAny(['TSuat', 'ThueSuat', 'VATRate', 'TaxRate'], itemBlock);
-    let taxPercent = 0;
-    const mTax = tsuatStr.match(/(\d+)/);
-    if (mTax) taxPercent = parseInt(mTax[1], 10);
-
-    products.push({
-      code,
-      name,
-      unit,
-      quantity,
-      price,
-      amount,
-      taxPercent
-    });
-  }
-
-  if (!sellerName && products.length === 0) return null;
-
-  return {
-    sellerName,
-    serial,
-    invoiceNumber,
-    taxCode,
-    invoiceDate,
-    products
-  };
-}
-
-function parseXmlInvoice(xmlStr) {
-  if (!xmlStr || typeof xmlStr !== 'string') return [];
-
-  const hdonMatches = xmlStr.match(/<HDon[\s\S]*?<\/HDon>/gi) || xmlStr.match(/<DLHDon[\s\S]*?<\/DLHDon>/gi);
-  if (hdonMatches && hdonMatches.length > 1) {
-    const list = [];
-    for (const hdonStr of hdonMatches) {
-      const inv = parseSingleXmlInvoice(hdonStr);
-      if (inv) list.push(inv);
-    }
-    if (list.length > 0) return list;
-  }
-
-  const single = parseSingleXmlInvoice(xmlStr);
-  return single ? [single] : [];
-}
-
-function extractEmbeddedXmlFromPdf(pdfBuffer) {
-  try {
-    const bufStr = pdfBuffer.toString('utf8');
-    const xmlMatch = bufStr.match(/<(?:\?xml|HDon|DLHDon)[\s\S]*?<\/(?:HDon|DLHDon)>/i);
-    if (xmlMatch) {
-      return xmlMatch[0];
-    }
-
-    let pos = 0;
-    const streamStartMarker = Buffer.from('stream');
-    const streamEndMarker = Buffer.from('endstream');
-
-    while (pos < pdfBuffer.length) {
-      const start = pdfBuffer.indexOf(streamStartMarker, pos);
-      if (start === -1) break;
-      const end = pdfBuffer.indexOf(streamEndMarker, start);
-      if (end === -1) break;
-
-      let streamDataStart = start + 6;
-      if (pdfBuffer[streamDataStart] === 0x0d && pdfBuffer[streamDataStart + 1] === 0x0a) {
-        streamDataStart += 2;
-      } else if (pdfBuffer[streamDataStart] === 0x0a) {
-        streamDataStart += 1;
-      }
-
-      const streamBuffer = pdfBuffer.slice(streamDataStart, end);
-      try {
-        const decompressed = zlib.inflateSync(streamBuffer);
-        const decStr = decompressed.toString('utf8');
-        if (/<(?:HDon|DLHDon)[\s\S]*?<\/(?:HDon|DLHDon)>/i.test(decStr)) {
-          const m = decStr.match(/<(?:\?xml|HDon|DLHDon)[\s\S]*?<\/(?:HDon|DLHDon)>/i);
-          if (m) return m[0];
-        }
-      } catch (e) {
-        // Bỏ qua stream không phải FlateDecode hoặc dữ liệu khác
-      }
-
-      pos = end + 9;
-    }
-  } catch (err) {
-    console.warn('[extractEmbeddedXmlFromPdf] Lỗi quét XML nhúng:', err.message);
-  }
-  return null;
-}
-
-function parseSinglePageInvoice(pageText) {
-  if (!pageText || typeof pageText !== 'string') return null;
-  pageText = pageText.normalize('NFC').replace(/\u00A0/g, ' ').replace(/[\u2010-\u2015]/g, '-');
-  const lines = pageText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-
-  // 1. Tên người bán
-  let sellerName = '';
-  const mLabel = pageText.match(/(?:Đơn\s*vị\s*bán(?:\s*hàng)?|Tên\s*người\s*bán|Seller's\s*name)\s*[:.\s]*([^\n]+)/i);
-  if (mLabel && !/chữ\s*ký/i.test(mLabel[1])) {
-    sellerName = mLabel[1].trim();
-  }
-  if (!sellerName) {
-    const hdIdx = lines.findIndex(l => /HÓA\s*ĐƠN/i.test(l));
-    const headerLines = hdIdx !== -1 ? lines.slice(0, hdIdx) : lines.slice(0, 15);
-    const compLine = headerLines.find(l => /^(?:CÔNG TY|DNTN|DOANH NGHIỆP|HỘ KINH DOANH|CỬA HÀNG|CHI NHÁNH|HTX)/i.test(l));
-    if (compLine) {
-      sellerName = compLine.trim();
-    } else {
-      const mstIdx = headerLines.findIndex(l => /^Mã\s*số\s*thuế/i.test(l));
-      if (mstIdx > 0 && headerLines[mstIdx - 1].length > 3) {
-        sellerName = headerLines[mstIdx - 1].trim();
-      }
-    }
-  }
-  if (!sellerName) {
-    const sigLine = lines.find(l => /^Ký\s*bởi\s*:\s*/i.test(l));
-    if (sigLine) sellerName = sigLine.replace(/^Ký\s*bởi\s*:\s*/i, '').trim();
-  }
-  if (sellerName) {
-    sellerName = sellerName.replace(/^(?:\([^\)]*\)\s*)?:?\s*/, '').trim();
-  }
-
-  // 2. Ký hiệu (Serial) & Mẫu số (Form)
-  let serial = '';
-  const mForm = pageText.match(/(?:Mẫu\s*số|Form)(?:\s*\([^\)]*\))?\s*:\s*([0-9])/i);
-  const mSerial = pageText.match(/(?:Ký\s*hiệu|Serial|Mẫu\s*số\s*[-–]\s*Ký\s*hiệu)(?:\s*\([^\)]*\))?\s*[:\s]*([12]?[C|K][0-9]{2}[A-Z]{2,3}|[A-Z0-9]{6,8})/i)
-    || pageText.match(/\b([12][C|K][0-9]{2}[A-Z]{2,3})\b/);
-  if (mSerial) {
-    serial = mSerial[1].toUpperCase();
-    if (mForm && mForm[1] && !serial.startsWith(mForm[1])) {
-      serial = mForm[1] + serial;
-    }
-  }
-
-  // 3. Số hóa đơn (Loại trừ "Mẫu số", "đường số", "Số tài khoản")
-  let invoiceNumber = '';
-  const hdIdx = lines.findIndex(l => /HÓA\s*ĐƠN/i.test(l));
-  const searchLines = hdIdx !== -1 ? lines.slice(hdIdx) : lines;
-  for (let i = 0; i < searchLines.length; i++) {
-    const line = searchLines[i];
-    if (/^(?:Số|No\.?)(?:\s*\([^\)]*\))?\s*[:.\s]*$/i.test(line)) {
-      if (i + 1 < searchLines.length && /^\d+$/.test(searchLines[i + 1])) {
-        invoiceNumber = searchLines[i + 1];
-        break;
-      }
-    } else {
-      const m = line.match(/(?<!Mẫu\s*|đường\s*|tài khoản\s*)\b(?:Số|No\.?)\s*(?:\([^\)]*\))?\s*[:.\s]+0*(\d{1,8})\b/i);
-      if (m) {
-        invoiceNumber = m[1];
-        break;
-      }
-    }
-  }
-  if (invoiceNumber) invoiceNumber = invoiceNumber.padStart(8, '0');
-
-  // 4. Mã CQT hoặc Mã số thuế
-  let taxCode = '';
-  const mCqt = pageText.match(/Mã\s*CQT(?:\s*\([^\)]*\))?\s*:\s*([A-Z0-9]+)/i);
-  if (mCqt) {
-    taxCode = mCqt[1];
-  } else {
-    const mMst = pageText.match(/(?:Mã\s*số\s*thuế|Tax\s*code|MST)(?:\s*\([^\)]*\))?[^:\n]*:\s*([0-9\s-]{10,20})/i);
-    if (mMst) taxCode = mMst[1].replace(/\s+/g, '');
-  }
-
-  // 5. Ngày hóa đơn
-  let invoiceDate = { date: '', month: '', year: '' };
-  const mDate = pageText.match(/Ngày(?:\s*\([^\)]*\))?\s*([0-9]{1,2})\s*tháng(?:\s*\([^\)]*\))?\s*([0-9]{1,2})\s*năm(?:\s*\([^\)]*\))?\s*([0-9]{4})/i)
-    || pageText.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
-  if (mDate) {
-    invoiceDate = {
-      date: mDate[1].padStart(2, '0'),
-      month: mDate[2].padStart(2, '0'),
-      year: mDate[3]
-    };
-  }
-
-  // 6. Tìm điểm bắt đầu của bảng sản phẩm (sau Thành tiền / (Amount) / 1 2 3 4)
-  let headerEndIdx = -1;
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i];
-    if (/1\s+2\s+3\s+4/i.test(l) || /^(?:Thành\s*tiền|Tiền\s*thuế)\b/i.test(l) || /^\(Amount\)/i.test(l)) {
-      headerEndIdx = i;
-    }
-  }
-
-  // Footer: Tổng hợp, Tổng tiền, Tổng cộng, Thuế suất, Người mua hàng, Người bán hàng
-  let footerStartIdx = -1;
-  for (let i = headerEndIdx + 1; i < lines.length; i++) {
-    const l = lines[i];
-    if (/^(?:Tổng\s*hợp|Tổng\s*tiền|Tổng\s*cộng|Thuế\s*suất|Cộng\s*tiền|Người\s*mua|Người\s*bán)/i.test(l)) {
-      footerStartIdx = i;
-      break;
-    }
-  }
-
-  const tableLines = (headerEndIdx !== -1)
-    ? (footerStartIdx !== -1 ? lines.slice(headerEndIdx + 1, footerStartIdx) : lines.slice(headerEndIdx + 1))
-    : lines;
-
-  const unitList = [
-    'Cuộn', 'cuộn', 'Cuon', 'cuon',
-    'Cái', 'cái', 'Cai', 'cai',
-    'Mét', 'mét', 'Met', 'met',
-    'Bộ', 'bộ', 'Bo', 'bo',
-    'Cây', 'cây', 'Cay', 'cay',
-    'Kg', 'kg', 'KG',
-    'Ống', 'ống', 'Ong', 'ong',
-    'Thùng', 'thùng', 'Thung', 'thung',
-    'Hộp', 'hộp', 'Hop', 'hop',
-    'Bao', 'bao',
-    'Lít', 'lít', 'Lit', 'lit',
-    'Gói', 'gói', 'Goi', 'goi',
-    'Tấm', 'tấm', 'Tam', 'tam',
-    'Túi', 'túi', 'Tui', 'tui',
-    'Lon', 'lon',
-    'Chiếc', 'chiếc', 'Chiec', 'chiec',
-    'Chai', 'chai',
-    'Can', 'can',
-    'Bình', 'bình', 'Binh', 'binh',
-    'Thanh', 'thanh',
-    'Viên', 'viên', 'Vien', 'vien',
-    'Đôi', 'đôi', 'Doi', 'doi',
-    'M', 'L'
-  ];
-  unitList.sort((a, b) => b.length - a.length);
-  const unitRegex = new RegExp('(?:^|\\s)(' + unitList.join('|') + ')\\s+([0-9]+(?:[.,][0-9]+)*)', 'i');
-
-  const headerTokensRegex = /^(?:STT|Tên hàng|Đơn vị|tính|Số lượng|Đơn giá|Thành tiền|Thuế|suất|GTGT|Tiền thuế|Cộng tiền|Tổng cộng|1\s+2\s+3|\(No\.?\)|\(Name|\(Unit|\(Quantity|\(Amount)/i;
-  const products = [];
-  let pendingNameLines = [];
-
-  for (let i = 0; i < tableLines.length; i++) {
-    const line = tableLines[i];
-    if (headerTokensRegex.test(line)) continue;
-    const match = line.match(unitRegex);
-
-    if (match) {
-      const unit = match[1];
-      const uIdx = line.search(new RegExp('(?:^|\\s)' + unit + '\\s+', 'i'));
-      let namePrefix = line.substring(0, uIdx).trim();
-      namePrefix = namePrefix.replace(/^\d+[\s.)-]+/, '').trim();
-
-      let fullItemName = pendingNameLines.filter(nl => !/^\d+$/.test(nl)).join(' ').trim();
-      if (namePrefix) {
-        fullItemName = fullItemName ? (fullItemName + ' ' + namePrefix) : namePrefix;
-      }
-
-      const afterUnit = line.substring(uIdx).replace(new RegExp('^\\s*' + unit + '\\s*', 'i'), '').trim();
-      const tokens = afterUnit.split(/\s+/);
-      const qty = parseVnNumber(tokens[0]) || 1;
-
-      let taxPercent = 0;
-      const mTax = afterUnit.match(/\b(0|5|8|10)%/);
-      if (mTax) taxPercent = parseInt(mTax[1], 10);
-
-      const numTokens = tokens.filter(t => !/%/.test(t));
-      let price = 0;
-      let amount = 0;
-
-      if (numTokens.length >= 3) {
-        price = Math.round(parseVnNumber(numTokens[1]));
-        amount = Math.round(parseVnNumber(numTokens[2]));
-      } else if (numTokens.length === 2) {
-        amount = Math.round(parseVnNumber(numTokens[1]));
-        price = Math.round(amount / qty);
-      } else if (numTokens.length === 1) {
-        if (/khuyến\s*mãi/i.test(fullItemName)) {
-          price = 0;
-          amount = 0;
-        } else {
-          amount = Math.round(parseVnNumber(numTokens[0]));
-          price = Math.round(amount / qty);
-        }
-      }
-
-      products.push({
-        name: fullItemName,
-        unit: unit.charAt(0).toUpperCase() + unit.slice(1).toLowerCase(),
-        quantity: qty,
-        price: price,
-        amount: amount,
-        taxPercent: taxPercent
-      });
-
-      pendingNameLines = [];
-    } else {
-      if (line.length > 0 && !/^1\s+2\s+3/.test(line)) {
-        pendingNameLines.push(line);
-      }
-    }
-  }
-
-  return {
-    sellerName,
-    serial,
-    invoiceNumber,
-    taxCode,
-    invoiceDate,
-    products
-  };
-}
-
-async function parsePdfInvoices(pdfBuffer) {
-  const pdfParse = require('pdf-parse');
-  const pages = [];
-
-  function render_page(pageData) {
-    const render_options = { normalizeWhitespace: true, disableCombineTextItems: false };
-    return pageData.getTextContent(render_options).then(function (textContent) {
-      let lastY, text = '';
-      for (let item of textContent.items) {
-        if (lastY == item.transform[5] || !lastY) text += ' ' + item.str;
-        else text += '\n' + item.str;
-        lastY = item.transform[5];
-      }
-      pages.push(text);
-      return text;
-    });
-  }
-
-  const pdfData = await pdfParse(pdfBuffer, { pagerender: render_page });
-  const parsedInvoices = [];
-
-  // Quét thuế suất chung của toàn hóa đơn (nếu có ở footer)
-  const fullText = pages.join('\n');
-  let globalTax = 0;
-  const mTaxRate = fullText.match(/Thuế\s*suất(?:\s*\([^\)]*\))?\s*:\s*(\d+)%/i);
-  if (mTaxRate) globalTax = parseInt(mTaxRate[1], 10);
-
-  for (let pIdx = 0; pIdx < pages.length; pIdx++) {
-    const pageText = pages[pIdx];
-    const inv = parseSinglePageInvoice(pageText);
-    if (!inv) continue;
-
-    // Kiểm tra trang này là trang nối tiếp (Trang 2/2, không có số HĐ mới, hoặc cùng số HĐ)
-    const isContinuation = parsedInvoices.length > 0 && (
-      !inv.invoiceNumber ||
-      /Trang\s*([2-9]|\d{2,})\s*[/]/i.test(pageText) ||
-      (inv.invoiceNumber && parsedInvoices[parsedInvoices.length - 1].invoiceNumber === inv.invoiceNumber)
-    );
-
-    if (isContinuation) {
-      // Nối sản phẩm vào hóa đơn hiện tại
-      const current = parsedInvoices[parsedInvoices.length - 1];
-      if (inv.products && inv.products.length > 0) {
-        current.products.push(...inv.products);
-      }
-      // Nếu trang trước thiếu thông tin mà trang sau có thì bổ sung
-      if (!current.taxCode && inv.taxCode) current.taxCode = inv.taxCode;
-      if (!current.sellerName && inv.sellerName) current.sellerName = inv.sellerName;
-    } else {
-      if (inv.invoiceNumber || (inv.products && inv.products.length > 0)) {
-        parsedInvoices.push(inv);
-      }
-    }
-  }
-
-  // Áp dụng thuế suất chung cho các sản phẩm chưa có thuế suất riêng
-  if (globalTax > 0) {
-    parsedInvoices.forEach(inv => {
-      inv.products.forEach(p => {
-        if (p.taxPercent === 0 && p.price > 0) {
-          p.taxPercent = globalTax;
-        }
-      });
-    });
-  }
-
-  if (parsedInvoices.length === 0 && pdfData.text) {
-    const single = parseSinglePageInvoice(pdfData.text);
-    if (single) parsedInvoices.push(single);
-  }
-
-  return parsedInvoices;
-}
-
-async function parseInvoiceDirectly(fileBuffer, originalName, mimeType) {
-  const isXml = /\.xml$/i.test(originalName) || mimeType === 'application/xml' || mimeType === 'text/xml';
-  const isPdf = /\.pdf$/i.test(originalName) || mimeType === 'application/pdf';
-
-  if (isXml) {
-    const xmlStr = fileBuffer.toString('utf8');
-    const invoiceList = parseXmlInvoice(xmlStr);
-    if (!invoiceList || invoiceList.length === 0 || (!invoiceList[0].sellerName && (!invoiceList[0].products || invoiceList[0].products.length === 0))) {
-      throw new Error('Không thể phân tích dữ liệu từ file XML. File có thể không đúng cấu trúc hóa đơn điện tử chuẩn.');
-    }
-    return invoiceList;
-  }
-
-  if (isPdf) {
-    // 1. Thử trích xuất XML nhúng bên trong PDF (MISA, VNPT, Viettel e-invoices)
-    const embeddedXml = extractEmbeddedXmlFromPdf(fileBuffer);
-    if (embeddedXml) {
-      try {
-        const invoiceList = parseXmlInvoice(embeddedXml);
-        if (invoiceList && invoiceList.length > 0 && invoiceList[0].products && invoiceList[0].products.length > 0) {
-          console.log(`[Direct Parse] Đọc thành công XML nhúng bên trong file PDF: ${originalName}`);
-          return invoiceList;
-        }
-      } catch (e) {
-        console.warn(`[Direct Parse] Lỗi parse XML nhúng từ PDF ${originalName}:`, e.message);
-      }
-    }
-
-    // 2. Dùng bộ bốc tách đa trang thông minh (phân tách theo từng trang và số hóa đơn)
-    const invoiceList = await parsePdfInvoices(fileBuffer);
-
-    if (!invoiceList || invoiceList.length === 0 || (!invoiceList[0].sellerName && (!invoiceList[0].products || invoiceList[0].products.length === 0))) {
-      throw new Error('Không tìm thấy nội dung văn bản hóa đơn trong file PDF (file có thể là bản scan dạng ảnh thuần hoặc không có lớp text). Vui lòng dùng nút "Bắt đầu xử lý hóa đơn (AI)".');
-    }
-    return invoiceList;
-  }
-
-  // File hình ảnh
-  throw new Error('File hình ảnh không có lớp dữ liệu text/xml để phân tích trực tiếp. Vui lòng sử dụng nút "Bắt đầu xử lý hóa đơn (AI)" đối với file hình ảnh.');
-}
+// Hàm bốc tách hóa đơn trực tiếp được tách sang lib/invoice-parser.js
 
 function matchInvoiceProductsAndSuppliers(inv, systemProducts, systemSuppliers) {
   if (!inv) return;
@@ -980,37 +485,63 @@ app.post('/api/tools/parse-invoice', requireAdmin, uploadInvoice.array('files', 
     const genAI = new GoogleGenerativeAI(apiKey);
     const candidateModels = [
       'gemini-3.6-flash',
+      'gemini-3-flash-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
       'gemini-3.5-flash',
       'gemini-flash-latest',
-      'gemini-3.8-flash',
+      'gemini-flash-lite-latest',
       'gemini-3.7-flash',
-      'gemini-3.5-flash-lite'
+      'gemini-3.8-flash'
     ];
 
     const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+    const skippedModels = new Set();
+    let preferredModel = null;
 
     async function generateWithFallback(parts) {
       let lastError = null;
-      for (const modelName of candidateModels) {
+      const orderedModels = preferredModel
+        ? [preferredModel, ...candidateModels.filter(m => m !== preferredModel)]
+        : candidateModels;
+
+      for (const modelName of orderedModels) {
+        if (skippedModels.has(modelName)) continue;
+
         for (let attempt = 1; attempt <= 2; attempt++) {
+          let timer = null;
           try {
             const m = genAI.getGenerativeModel({
               model: modelName,
               generationConfig: { responseMimeType: 'application/json' }
             });
-            const res = await m.generateContent(parts);
+            const callPromise = m.generateContent(parts);
+            const timeoutPromise = new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error(`Model ${modelName} timeout sau 22 giây`)), 22000);
+            });
+            const res = await Promise.race([callPromise, timeoutPromise]);
+            clearTimeout(timer);
+            preferredModel = modelName;
             console.log(`[Gemini AI] Xử lý hóa đơn thành công với model: ${modelName}`);
             return res;
           } catch (err) {
+            if (timer) clearTimeout(timer);
             lastError = err;
             const msg = err.message || '';
-            const isTransient = /503|high demand|429|resource exhausted|timeout|temporar/i.test(msg);
-            console.warn(`[Gemini AI] Model ${modelName} (lần ${attempt}) gặp lỗi:`, msg);
+            const isQuotaOrMissing = /429|resource exhausted|quota|404|not found/i.test(msg);
+            if (isQuotaOrMissing) {
+              console.warn(`[Gemini AI] Model ${modelName} hết quota/không khả dụng, chuyển nhanh sang model khác:`, msg.split('\n')[0]);
+              skippedModels.add(modelName);
+              if (preferredModel === modelName) preferredModel = null;
+              break; // Không retry 429/quota, nhảy ngay sang model tiếp theo
+            }
+            const isTransient = /503|high demand|timeout|temporar/i.test(msg);
+            console.warn(`[Gemini AI] Model ${modelName} (lần ${attempt}) gặp lỗi:`, msg.split('\n')[0]);
             if (isTransient && attempt < 2) {
-              await delay(1200);
+              await delay(600);
               continue;
             }
-            break; // Thử sang candidate model tiếp theo
+            break;
           }
         }
       }

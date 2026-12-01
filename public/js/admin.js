@@ -5131,52 +5131,99 @@ async function processInvoices(mode = 'ai') {
   if (btnProcess) btnProcess.setAttribute('disabled', 'true');
   if (btnProcessNoAi) btnProcessNoAi.setAttribute('disabled', 'true');
   if (btnClear) btnClear.style.display = 'none';
-  if (statusText) {
-    statusText.textContent = mode === 'direct'
-      ? 'Đang đọc và phân tích dữ liệu hóa đơn trực tiếp (không dùng AI)...'
-      : 'Đang gửi dữ liệu hóa đơn và xử lý bằng AI...';
-  }
   if (statusEl) statusEl.style.display = 'block';
   if (resultsContainer) resultsContainer.innerHTML = '';
 
-  const formData = new FormData();
-  formData.append('mode', mode);
-  selectedInvoiceFiles.forEach(file => {
-    formData.append('files', file);
-  });
+  const allResults = [];
+  const totalFiles = selectedInvoiceFiles.length;
 
   try {
-    const res = await adminFetch('/api/tools/parse-invoice', {
-      method: 'POST',
-      body: formData
-    });
+    // Gửi từng file một để tránh vượt giới hạn 4.5MB / timeout 60s của Vercel
+    for (let fIdx = 0; fIdx < totalFiles; fIdx++) {
+      const file = selectedInvoiceFiles[fIdx];
+      if (statusText) {
+        const prefix = totalFiles > 1 ? `(${fIdx + 1}/${totalFiles}: ${file.name}) ` : '';
+        statusText.textContent = mode === 'direct'
+          ? `${prefix}Đang đọc và phân tích dữ liệu hóa đơn trực tiếp (không dùng AI)...`
+          : `${prefix}Đang gửi dữ liệu hóa đơn và xử lý bằng AI...`;
+      }
 
-    if (res.status === 401) {
-      if (statusEl) statusEl.style.display = 'none';
-      return;
+      const formData = new FormData();
+      formData.append('mode', mode);
+      formData.append('files', file);
+
+      let res;
+      try {
+        res = await adminFetch('/api/tools/parse-invoice', {
+          method: 'POST',
+          body: formData
+        });
+      } catch (netErr) {
+        allResults.push({
+          ok: false,
+          fileName: file.name,
+          message: 'Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng hoặc thử lại.'
+        });
+        continue;
+      }
+
+      if (res.status === 401) {
+        if (statusEl) statusEl.style.display = 'none';
+        return;
+      }
+
+      const rawText = await res.text();
+      let data = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch (_) {
+        data = null;
+      }
+
+      if (!res.ok || !data || !data.ok) {
+        let errMsg = (data && data.message) ? data.message : '';
+        if (!errMsg) {
+          if (res.status === 504) errMsg = 'Máy chủ xử lý quá thời gian cho phép (HTTP 504). File quá phức tạp hoặc AI đang chậm, vui lòng thử lại.';
+          else if (res.status === 413) errMsg = 'Dung lượng file vượt quá giới hạn máy chủ (HTTP 413 - tối đa 4.5MB/lần gửi).';
+          else errMsg = `Máy chủ trả về lỗi (HTTP ${res.status}).`;
+        }
+        allResults.push({
+          ok: false,
+          fileName: file.name,
+          message: errMsg
+        });
+        continue;
+      }
+
+      if (Array.isArray(data.results)) {
+        allResults.push(...data.results);
+      }
     }
 
-    const data = await res.json();
     if (statusEl) statusEl.style.display = 'none';
 
-    if (!res.ok || !data.ok) {
-      showToast(`<i class="fa-solid fa-xmark"></i> ${data.message || 'Lỗi xử lý hóa đơn'}`, 'error');
-      if (btnProcess) btnProcess.removeAttribute('disabled');
-      if (btnProcessNoAi) btnProcessNoAi.removeAttribute('disabled');
-      if (btnClear) btnClear.style.display = 'inline-block';
+    if (allResults.length === 0) {
+      showToast('<i class="fa-solid fa-xmark"></i> Không nhận được kết quả xử lý hóa đơn.', 'error');
       return;
     }
 
-    renderInvoiceResults(data.results);
-    parsedInvoicesList = data.results.map(r => r.ok ? r.data : null);
-    const msg = mode === 'direct'
-      ? '<i class="fa-solid fa-bolt"></i> Đã phân tích xong hóa đơn trực tiếp (không dùng AI)!'
-      : '<i class="fa-solid fa-check"></i> Đã xử lý xong toàn bộ hóa đơn bằng AI!';
-    showToast(msg, 'success');
+    renderInvoiceResults(allResults);
+    parsedInvoicesList = allResults.map(r => r.ok ? r.data : null);
+
+    const okCount = allResults.filter(r => r.ok).length;
+    if (okCount === 0) {
+      showToast(`<i class="fa-solid fa-xmark"></i> ${allResults[0].message || 'Không thể xử lý hóa đơn.'}`, 'error');
+    } else {
+      const msg = mode === 'direct'
+        ? '<i class="fa-solid fa-bolt"></i> Đã phân tích xong hóa đơn trực tiếp (không dùng AI)!'
+        : '<i class="fa-solid fa-check"></i> Đã xử lý xong toàn bộ hóa đơn bằng AI!';
+      showToast(msg, 'success');
+    }
   } catch (err) {
     console.error(err);
     if (statusEl) statusEl.style.display = 'none';
     showToast('<i class="fa-solid fa-xmark"></i> Lỗi kết nối máy chủ.', 'error');
+  } finally {
     if (btnProcess) btnProcess.removeAttribute('disabled');
     if (btnProcessNoAi) btnProcessNoAi.removeAttribute('disabled');
     if (btnClear) btnClear.style.display = 'inline-block';
