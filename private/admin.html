@@ -40,7 +40,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=3.8" />
+  <link rel="stylesheet" href="css/style.css?v=3.9" />
   <style>
     .srfm-dup-row,
     .srfm-dup-row td {
@@ -1930,7 +1930,7 @@
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Giá vốn (₫)</label>
                   <div class="relative flex">
-                    <input class="form-control rounded-r-none font-bold text-amber-700" id="pf_cost_price" type="number" min="0"
+                    <input class="form-control rounded-r-none font-bold text-amber-700" id="pf_cost_price" type="number" min="0" step="1000"
                       placeholder="0" />
                     <span
                       class="inline-flex items-center px-2.5 bg-slate-100 border border-slate-200 border-l-0 rounded-r-xl text-xs font-bold text-slate-600">₫</span>
@@ -1939,7 +1939,7 @@
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Giá bán (₫) <span class="text-[10px] font-normal text-slate-400">(0 = Liên hệ)</span></label>
                   <div class="relative flex">
-                    <input class="form-control rounded-r-none font-bold" id="pf_gia" type="number" min="0"
+                    <input class="form-control rounded-r-none font-bold" id="pf_gia" type="number" min="0" step="1000"
                       placeholder="0" />
                     <span
                       class="inline-flex items-center px-2.5 bg-slate-100 border border-slate-200 border-l-0 rounded-r-xl text-xs font-bold text-slate-600">₫</span>
@@ -2241,7 +2241,7 @@
           <div class="flex items-center gap-2 font-bold text-slate-600">
             <span>Phí vận chuyển:</span>
             <input type="number" id="oc_shippingFee" class="form-control w-24 py-1 px-2 text-right text-xs" value="0"
-              min="0" oninput="calculateManualGrandTotal()" />
+              min="0" step="1000" oninput="calculateManualGrandTotal()" />
           </div>
           <div class="flex items-center gap-2 text-sm font-bold text-slate-900">
             <span>Tổng thanh toán:</span>
@@ -2987,7 +2987,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <script src="js/admin.js?v=6.7"></script>
+  <script src="js/admin.js?v=7.0"></script>
 </body>
 
 </html>

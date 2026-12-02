@@ -236,8 +236,69 @@ function updateThemeUI(isDark) {
   }
 }
 
+const SEARCH_CLEAR_IDS = [
+  'adminSearch',
+  'sk_searchInput',
+  'inventorySearchFilter',
+  'orderSearch',
+  'returnSearch',
+  'oc_productSearch',
+  'pf_upsellSearch',
+  'rc_orderSearchInput',
+];
+
+function syncSearchClearButtons() {
+  SEARCH_CLEAR_IDS.forEach(id => {
+    const input = document.getElementById(id);
+    if (!input) return;
+    const btn = input.parentElement?.querySelector(`.search-clear-btn[data-clear-for="${id}"]`);
+    if (btn) {
+      btn.style.display = input.value && input.value.length > 0 ? 'inline-flex' : 'none';
+    }
+  });
+}
+
+function initSearchClearButtons() {
+  SEARCH_CLEAR_IDS.forEach(id => {
+    const input = document.getElementById(id);
+    if (!input || !input.parentElement) return;
+    const parent = input.parentElement;
+    if (window.getComputedStyle(parent).position === 'static') {
+      parent.style.position = 'relative';
+    }
+    input.classList.add('has-search-clear');
+
+    if (parent.querySelector(`.search-clear-btn[data-clear-for="${id}"]`)) return;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'search-clear-btn';
+    btn.setAttribute('data-clear-for', id);
+    btn.setAttribute('aria-label', 'Xóa tìm kiếm');
+    btn.setAttribute('title', 'Xóa nội dung tìm kiếm');
+    btn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+    btn.style.display = input.value && input.value.length > 0 ? 'inline-flex' : 'none';
+
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      input.value = '';
+      btn.style.display = 'none';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+    });
+
+    input.addEventListener('input', () => {
+      btn.style.display = input.value && input.value.length > 0 ? 'inline-flex' : 'none';
+    });
+
+    input.insertAdjacentElement('afterend', btn);
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   updateThemeUI();
+  initSearchClearButtons();
 });
 
 
@@ -2991,6 +3052,7 @@ function renderAdminTable() {
     </table>
   `;
   renderPagination(pages, adminPage, 'adminPagination', (p) => { adminPage = p; renderAdminTable(); });
+  syncSearchClearButtons();
 }
 
 // ==============================
@@ -3210,6 +3272,7 @@ function addUpsellCandidate(ma) {
   }
   const searchInput = document.getElementById('pf_upsellSearch');
   if (searchInput) searchInput.value = '';
+  syncSearchClearButtons();
   const resDiv = document.getElementById('pf_upsellSearchResults');
   if (resDiv) {
     resDiv.style.display = 'none';
@@ -3290,8 +3353,8 @@ function openProductModal(ma) {
 
   document.getElementById('pf_ten').value = p ? p.ten : '';
   const costInput = document.getElementById('pf_cost_price');
-  if (costInput) costInput.value = p ? (p.cost_price || 0) : 0;
-  document.getElementById('pf_gia').value = p ? (p.gia || 0) : 0;
+  if (costInput) costInput.value = p ? Math.round(parseFloat(p.cost_price) || 0) : 0;
+  document.getElementById('pf_gia').value = p ? Math.round(parseFloat(p.gia) || 0) : 0;
 
   document.getElementById('pf_donvi').value = p ? (p.donvi || 'Cái') : 'Cái';
   document.getElementById('pf_loai').value = p ? (p.loai || 'Hàng hóa thường') : 'Hàng hóa thường';
@@ -3334,6 +3397,7 @@ function openProductModal(ma) {
   currentModalUpsellProducts = Array.isArray(p?.upsellProducts) ? [...p.upsellProducts] : [];
   const searchInput = document.getElementById('pf_upsellSearch');
   if (searchInput) searchInput.value = '';
+  syncSearchClearButtons();
   const searchRes = document.getElementById('pf_upsellSearchResults');
   if (searchRes) {
     searchRes.style.display = 'none';
@@ -3389,7 +3453,8 @@ async function saveProductForm() {
   const isEdit = !!originalMa;
   const ma = document.getElementById('pf_ma').value.trim();
   const ten = document.getElementById('pf_ten').value.trim();
-  const cost_price = document.getElementById('pf_cost_price')?.value || 0;
+  const costEl = document.getElementById('pf_cost_price');
+  const cost_price = costEl ? String(costEl.value).trim() : null;
   const gia = document.getElementById('pf_gia').value || 0;
   const donvi = document.getElementById('pf_donvi').value.trim();
   const loai = document.getElementById('pf_loai').value.trim();
@@ -3413,7 +3478,12 @@ async function saveProductForm() {
     const formData = new FormData();
     formData.append('ma', ma);
     formData.append('ten', ten);
-    formData.append('cost_price', cost_price);
+    // Chỉ gửi cost_price khi input thực sự tồn tại và có giá trị (tránh ghi đè Giá vốn về 0 khi sửa Giá bán)
+    if (cost_price !== null && cost_price !== '') {
+      formData.append('cost_price', cost_price);
+    } else if (!isEdit) {
+      formData.append('cost_price', 0);
+    }
     formData.append('gia', gia);
     formData.append('donvi', donvi);
     formData.append('loai', loai);
@@ -3705,6 +3775,7 @@ async function resetOrderFilters(btn) {
   if (dateToInput) dateToInput.value = '';
   if (statusFilter) statusFilter.value = '';
   orderPage = 1;
+  syncSearchClearButtons();
 
   // Hiệu ứng icon quay
   const icon = (btn && btn.querySelector('i')) || document.querySelector('button[onclick*="resetOrderFilters"] i');
@@ -5704,7 +5775,7 @@ function renderInvoiceResults(results) {
           <td style="padding: 6px 8px; vertical-align: middle;">
             <input type="number" class="form-control new-prod-price font-bold"
               value="${Number(p.price || 0)}"
-              min="0" step="any"
+              min="0" step="1000"
               oninput="handleNewProductFieldChange(${index}, ${pIdx}, 'price', this.value)"
               placeholder="0"
               style="padding: 6px 10px; font-size: 0.85rem; width: 100%; min-width: 110px; max-width: 150px; border-radius: 6px; text-align: right; color: #10b981;" />
@@ -9717,6 +9788,7 @@ function resetReturnFilters(btn) {
   const restockSelect = document.getElementById('returnRestockFilter');
   if (restockSelect) restockSelect.value = '';
   returnPage = 1;
+  syncSearchClearButtons();
   loadReturns();
 }
 

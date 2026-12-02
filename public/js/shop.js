@@ -178,8 +178,41 @@ function updateThemeUI(isDark) {
   }
 }
 
+function initShopSearchClear() {
+  const input = document.getElementById('searchInput');
+  if (!input || !input.parentElement) return;
+  const parent = input.parentElement;
+  input.classList.add('has-search-clear');
+  if (parent.querySelector('.search-clear-btn[data-clear-for="searchInput"]')) return;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'search-clear-btn';
+  btn.setAttribute('data-clear-for', 'searchInput');
+  btn.setAttribute('aria-label', 'Xóa tìm kiếm');
+  btn.setAttribute('title', 'Xóa nội dung tìm kiếm');
+  btn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+  btn.style.display = input.value && input.value.length > 0 ? 'inline-flex' : 'none';
+
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    input.value = '';
+    btn.style.display = 'none';
+    if (typeof filterProducts === 'function') filterProducts();
+    input.focus();
+  });
+
+  input.addEventListener('input', () => {
+    btn.style.display = input.value && input.value.length > 0 ? 'inline-flex' : 'none';
+  });
+
+  input.insertAdjacentElement('afterend', btn);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   updateThemeUI();
+  initShopSearchClear();
 });
 
 

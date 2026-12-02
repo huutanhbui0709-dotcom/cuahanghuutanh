@@ -794,6 +794,9 @@ app.get(ADMIN_PATH, async (req, res) => {
   try {
     const html = await fsp.readFile(ADMIN_HTML_PATH, 'utf8');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.send(html);
   } catch (err) {
     console.error('Lỗi đọc file admin.html:', err);
@@ -2069,8 +2072,12 @@ app.put('/api/admin/products/update', requireAdmin, upload.single('image'), asyn
 
   const { ten, gia, cost_price, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
   if (ten !== undefined) product.ten = String(ten).trim();
-  if (gia !== undefined) product.gia = parseInt(gia, 10) || 0;
-  if (cost_price !== undefined) product.cost_price = parseInt(cost_price, 10) || 0;
+  if (gia !== undefined && gia !== null && String(gia).trim() !== '') {
+    product.gia = Math.round(parseFloat(gia)) || 0;
+  }
+  if (cost_price !== undefined && cost_price !== null && String(cost_price).trim() !== '') {
+    product.cost_price = Math.round(parseFloat(cost_price)) || 0;
+  }
   if (donvi !== undefined) product.donvi = String(donvi).trim();
   if (loai !== undefined) product.loai = String(loai).trim();
   if (trangthai !== undefined) product.trangthai = String(trangthai).trim();
@@ -2155,8 +2162,12 @@ app.put('/api/admin/products/:ma?', requireAdmin, upload.single('image'), async 
 
   const { ten, gia, cost_price, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
   if (ten !== undefined) product.ten = String(ten).trim();
-  if (gia !== undefined) product.gia = parseInt(gia, 10) || 0;
-  if (cost_price !== undefined) product.cost_price = parseInt(cost_price, 10) || 0;
+  if (gia !== undefined && gia !== null && String(gia).trim() !== '') {
+    product.gia = Math.round(parseFloat(gia)) || 0;
+  }
+  if (cost_price !== undefined && cost_price !== null && String(cost_price).trim() !== '') {
+    product.cost_price = Math.round(parseFloat(cost_price)) || 0;
+  }
   if (donvi !== undefined) product.donvi = String(donvi).trim();
   if (loai !== undefined) product.loai = String(loai).trim();
   if (trangthai !== undefined) product.trangthai = String(trangthai).trim();
@@ -2289,6 +2300,16 @@ app.delete('/api/admin/products/:ma?', requireAdmin, async (req, res) => {
 app.post('/api/admin/products/import', requireAdmin, async (req, res) => {
 
   const rows = Array.isArray(req.body) ? req.body : [];
+  let productsList = products;
+  if (IS_VERCEL) {
+    try {
+      const { rows: dbRows } = await sql`SELECT value FROM app_settings WHERE key = 'products'`;
+      if (dbRows.length > 0) productsList = JSON.parse(dbRows[0].value);
+    } catch (err) {
+      console.error('Lỗi đọc products từ DB trong POST /api/admin/products/import:', err);
+    }
+  }
+
   let added = 0;
   let updated = 0;
   let errors = 0;
@@ -2301,7 +2322,7 @@ app.post('/api/admin/products/import', requireAdmin, async (req, res) => {
       continue;
     }
 
-    const existing = products.find((p) => String(p.ma).trim() === ma);
+    const existing = productsList.find((p) => String(p.ma).trim() === ma);
     if (existing) {
       // Cập nhật thông tin sản phẩm đã tồn tại (giá từ file import/hóa đơn là Giá vốn, Giá bán mặc định giữ nguyên hoặc = 0)
       existing.ten = ten;
@@ -2320,8 +2341,8 @@ app.post('/api/admin/products/import', requireAdmin, async (req, res) => {
       updated++;
     } else {
       // Thêm sản phẩm mới (mặc định Giá bán = 0, giá nhập/import là Giá vốn)
-      products.push({
-        stt: products.length + 1,
+      productsList.push({
+        stt: productsList.length + 1,
         ma,
         ten,
         gia: row.gia !== undefined ? (parseInt(row.gia, 10) || 0) : 0,
@@ -2335,8 +2356,10 @@ app.post('/api/admin/products/import', requireAdmin, async (req, res) => {
     }
   }
 
+  if (IS_VERCEL) products = productsList;
+
   try {
-    await saveProducts(products);
+    await saveProducts(productsList);
     await broadcastUpdate('products_updated');
   } catch (err) {
     console.error('Lỗi lưu sản phẩm sau import:', err);
