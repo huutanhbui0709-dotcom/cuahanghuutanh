@@ -245,6 +245,62 @@ function scrollToGrid(behavior = 'smooth') {
   }
 }
 
+function scrollToFooter() {
+  const footer = document.getElementById('siteFooter') || document.querySelector('footer');
+  if (!footer) return;
+  footer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderRightSidebarFeatured() {
+  const container = document.getElementById('sidebarFeaturedList');
+  if (!container) return;
+
+  const valid = (products || []).filter(p => p && p.ma && p.ten && p.trangthai !== 'Ngừng theo dõi');
+  if (valid.length === 0) {
+    container.innerHTML = `<div class="p-4 text-center text-xs text-slate-400">Đang cập nhật sản phẩm...</div>`;
+    return;
+  }
+
+  // Ưu tiên sản phẩm có giá trị cao (gia > 0, giá giảm dần; cùng giá ưu tiên bán chạy / có ảnh / mới hơn)
+  const ranked = [...valid].sort((a, b) => {
+    const priceA = Number(a.gia) || 0;
+    const priceB = Number(b.gia) || 0;
+    const hasPriceA = priceA > 0 ? 1 : 0;
+    const hasPriceB = priceB > 0 ? 1 : 0;
+    if (hasPriceA !== hasPriceB) return hasPriceB - hasPriceA;
+    if (priceA !== priceB) return priceB - priceA;
+    const bestA = a.isBestSeller ? 1 : 0;
+    const bestB = b.isBestSeller ? 1 : 0;
+    if (bestA !== bestB) return bestB - bestA;
+    const imgA = a.image ? 1 : 0;
+    const imgB = b.image ? 1 : 0;
+    if (imgA !== imgB) return imgB - imgA;
+    return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+  }).slice(0, 5);
+
+  container.innerHTML = ranked.map(p => {
+    const encodedMa = encodeURIComponent(p.ma);
+    const imgHtml = p.image
+      ? `<img src="${getProductImageUrl(p)}" loading="lazy" decoding="async" alt="${escapeHtml(p.ten)}" class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300" />`
+      : `<span class="text-lg opacity-60">${getIcon(p.ten)}</span>`;
+
+    return `
+      <button type="button" onclick="showProductDetails(decodeURIComponent('${encodedMa}'))"
+        class="w-full p-3.5 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition group cursor-pointer">
+        <div class="w-12 h-12 rounded-xl bg-slate-50 dark:bg-[#0b1120] border border-slate-200/80 dark:border-slate-700 flex items-center justify-center overflow-hidden p-1 shrink-0">
+          ${imgHtml}
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="text-[13px] font-bold text-slate-800 dark:text-slate-100 line-clamp-2 leading-snug group-hover:text-amber-600 dark:group-hover:text-amber-400 transition" title="${escapeHtml(p.ten)}">${escapeHtml(p.ten)}</div>
+          <div class="flex items-center gap-1.5 mt-1">
+            <span class="text-sm font-black text-slate-900 dark:text-amber-400 leading-none">${formatPrice(p.gia)}</span>
+            ${p.isBestSeller ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">Hot</span>' : ''}
+          </div>
+        </div>
+      </button>`;
+  }).join('');
+}
+
 function setCategory(type) {
   currentType = type;
   currentPage = 1;
@@ -344,6 +400,7 @@ async function loadProducts() {
         products = data;
         populateTypeFilter();
         renderShop();
+        renderRightSidebarFeatured();
         hasRenderedFromCache = true;
       }
     }
@@ -372,17 +429,20 @@ async function loadProducts() {
       if (!hasRenderedFromCache || hasChanged) {
         populateTypeFilter();
         renderShop();
+        renderRightSidebarFeatured();
       }
     } else if (!hasRenderedFromCache) {
       showToast('<i class="fa-solid fa-xmark"></i> Không tải được danh sách sản phẩm', 'error');
       products = [];
       renderShop();
+      renderRightSidebarFeatured();
     }
   } catch (err) {
     if (!hasRenderedFromCache) {
       showToast('<i class="fa-solid fa-xmark"></i> Không tải được danh sách sản phẩm', 'error');
       products = [];
       renderShop();
+      renderRightSidebarFeatured();
     }
   }
 }
@@ -1322,6 +1382,16 @@ function applySettingsUI(settings) {
   if (addr) addr.innerHTML = `<span class="text-amber-400 flex-shrink-0"><i class="fa-solid fa-location-dot"></i></span><span><strong>Địa chỉ:</strong> ${settings.address || '-'}</span>`;
   if (phone) phone.innerHTML = `<span class="text-amber-400 flex-shrink-0"><i class="fa-solid fa-phone"></i></span><span><strong>SĐT:</strong> ${settings.phone || '-'}</span>`;
   if (email) email.innerHTML = `<span class="text-amber-400 flex-shrink-0"><i class="fa-solid fa-envelope"></i></span><span><strong>Email:</strong> ${settings.email || '-'}</span>`;
+
+  // Cập nhật Zalo & Giờ mở cửa trên Sidebar phải
+  const rawPhone = String(settings.phone || '0945 592 209').trim();
+  const zaloDigits = rawPhone.replace(/\D/g, '');
+  const zaloLinkEl = document.getElementById('sidebarZaloLink');
+  const zaloPhoneEl = document.getElementById('sidebarZaloPhone');
+  const openHoursEl = document.getElementById('sidebarOpenHours');
+  if (zaloLinkEl && zaloDigits) zaloLinkEl.href = `https://zalo.me/${zaloDigits}`;
+  if (zaloPhoneEl) zaloPhoneEl.textContent = rawPhone || '0945 592 209';
+  if (openHoursEl) openHoursEl.textContent = settings.openHours || '07:00 – 18:00 (Thứ 2 – CN)';
   if (map) {
     if (settings.mapUrl) {
       map.innerHTML = `<iframe src="${settings.mapUrl}" width="100%" height="250" style="border:0; border-radius:8px;" allowfullscreen="" loading="lazy"></iframe>`;

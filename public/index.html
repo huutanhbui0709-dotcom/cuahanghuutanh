@@ -48,7 +48,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=3.9">
+  <link rel="stylesheet" href="css/style.css?v=4.1">
   <style>
     /* Đè CSS cũ bằng Tailwind tương thích với JS */
     #cartCount {
@@ -317,7 +317,86 @@
   </nav>
 
   <!-- ================= SHOP VIEW ================= -->
-  <div id="view-shop" class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 flex-1 py-6">
+  <div id="view-shop" class="shop-shell max-w-[1860px] mx-auto w-full px-4 sm:px-6 lg:px-8 flex-1 py-6 flex items-start justify-center">
+
+    <!-- SIDEBAR TRÁI (Sticky desktop) -->
+    <aside id="shopLeftSidebar" class="shop-outer-sidebar">
+      <!-- Card: Khuyến mãi / Flash Sale -->
+      <div class="bg-white dark:bg-[#131b2e] rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div class="px-4 py-3.5 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 font-extrabold text-sm tracking-wide uppercase">
+            <i class="fa-solid fa-bolt text-yellow-200"></i>
+            <span>Khuyến mãi</span>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-white/25 text-[11px] font-extrabold tracking-wide uppercase">Flash Sale</span>
+        </div>
+        <div class="p-4 space-y-3">
+          <div class="p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60">
+            <div class="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-extrabold text-sm">
+              <i class="fa-solid fa-truck-fast text-base"></i>
+              <span>Miễn phí giao hàng</span>
+            </div>
+            <p class="text-[13px] text-slate-600 dark:text-slate-300 font-medium mt-1.5 leading-relaxed">
+              Áp dụng khu vực <strong class="font-bold text-slate-900 dark:text-white">Thốt Nốt, Trung Hưng</strong>
+            </p>
+          </div>
+          <button type="button" onclick="scrollToGrid('smooth')"
+            class="w-full py-2.5 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.98] text-slate-950 font-extrabold text-[13px] shadow-sm shadow-amber-500/20 transition flex items-center justify-center gap-2 cursor-pointer">
+            <i class="fa-solid fa-tags text-xs"></i>
+            <span>Xem sản phẩm ngay</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Card: Cam kết của shop -->
+      <div class="bg-white dark:bg-[#131b2e] rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
+          <span class="text-base text-emerald-500"><i class="fa-solid fa-shield-halved"></i></span>
+          <span class="text-sm font-extrabold text-slate-700 dark:text-slate-200 tracking-wide uppercase">Cam kết của shop</span>
+        </div>
+        <ul class="p-4 space-y-3.5">
+          <li class="flex items-start gap-3">
+            <span class="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-certificate text-sm"></i>
+            </span>
+            <div class="min-w-0">
+              <div class="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-snug">Bảo hành chính hãng</div>
+              <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">Hàng chuẩn, rõ nguồn gốc</div>
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-rotate-left text-sm"></i>
+            </span>
+            <div class="min-w-0">
+              <div class="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-snug">Đổi trả trong 7 ngày</div>
+              <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">Hỗ trợ đổi mới khi lỗi NSX</div>
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class="w-8 h-8 rounded-xl bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-screwdriver-wrench text-sm"></i>
+            </span>
+            <div class="min-w-0">
+              <div class="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-snug">Hỗ trợ kỹ thuật</div>
+              <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">Tư vấn lắp đặt & vật tư</div>
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-truck-fast text-sm"></i>
+            </span>
+            <div class="min-w-0">
+              <div class="text-[13px] font-bold text-slate-800 dark:text-slate-100 leading-snug">Giao hàng nhanh</div>
+              <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">Giao tận nơi đúng hẹn</div>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- CỘT NỘI DUNG CHÍNH Ở GIỮA -->
+    <div class="flex-1 min-w-0 max-w-7xl w-full">
 
     <!-- Hero Slider -->
     <div class="relative h-[200px] sm:h-[360px] overflow-hidden text-white rounded-2xl shadow-lg mb-8">
@@ -413,6 +492,59 @@
       </aside>
 
     </div>
+    </div>
+
+    <!-- SIDEBAR PHẢI (Sticky desktop) -->
+    <aside id="shopRightSidebar" class="shop-outer-sidebar">
+      <!-- Card: Liên hệ nhanh -->
+      <div class="bg-white dark:bg-[#131b2e] rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
+          <span class="text-base text-amber-500"><i class="fa-solid fa-headset"></i></span>
+          <span class="text-sm font-extrabold text-slate-700 dark:text-slate-200 tracking-wide uppercase">Liên hệ nhanh</span>
+        </div>
+        <div class="p-4 space-y-3">
+          <a id="sidebarZaloLink" href="https://zalo.me/0945592209" target="_blank" rel="noopener noreferrer"
+            class="flex items-center gap-3 p-3 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 border border-blue-200/80 dark:border-blue-800/60 transition group">
+            <span class="w-9 h-9 rounded-xl bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-xs">
+              Zalo
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-bold text-blue-700 dark:text-blue-300 leading-tight">Chat / Gọi Zalo</div>
+              <div id="sidebarZaloPhone" class="text-sm font-extrabold text-slate-900 dark:text-white tracking-tight truncate mt-0.5">0945 592 209</div>
+            </div>
+            <i class="fa-solid fa-arrow-up-right-from-square text-xs text-blue-500 opacity-70 group-hover:opacity-100"></i>
+          </a>
+
+          <div class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#0b1120] border border-slate-200/70 dark:border-slate-800">
+            <i class="fa-regular fa-clock text-emerald-500 text-base shrink-0"></i>
+            <div class="min-w-0">
+              <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Giờ mở cửa</div>
+              <div id="sidebarOpenHours" class="text-[13px] font-bold text-slate-700 dark:text-slate-200 mt-0.5 leading-snug">07:00 – 18:00 (Thứ 2 – CN)</div>
+            </div>
+          </div>
+
+          <button type="button" onclick="scrollToFooter()"
+            class="w-full py-2.5 px-3.5 rounded-xl bg-slate-100 hover:bg-amber-500/15 dark:bg-slate-800 dark:hover:bg-amber-500/20 text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300 font-bold text-[13px] border border-slate-200 dark:border-slate-700 transition flex items-center justify-center gap-2 cursor-pointer">
+            <i class="fa-solid fa-angles-down text-amber-500 text-xs"></i>
+            <span>Liên hệ ngay</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Card: Sản phẩm bán chạy / mới về -->
+      <div class="bg-white dark:bg-[#131b2e] rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-base text-rose-500 shrink-0"><i class="fa-solid fa-fire"></i></span>
+            <span class="text-sm font-extrabold text-slate-700 dark:text-slate-200 tracking-wide uppercase truncate">Bán chạy / Nổi bật</span>
+          </div>
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0">Top</span>
+        </div>
+        <div id="sidebarFeaturedList" class="divide-y divide-slate-100 dark:divide-slate-800">
+          <!-- Populated dynamically by shop.js -->
+        </div>
+      </div>
+    </aside>
   </div>
 
   <!-- ================= LOOKUP VIEW ================= -->
@@ -633,7 +765,7 @@
   </div>
 
   <!-- ======= FOOTER ======= -->
-  <footer class="bg-slate-900 text-white mt-16 border-t-4 border-amber-400 py-12 px-4 sm:px-6 lg:px-8">
+  <footer id="siteFooter" class="bg-slate-900 text-white mt-16 border-t-4 border-amber-400 py-12 px-4 sm:px-6 lg:px-8">
     <div class="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-8">
       <div class="flex flex-col justify-center">
         <div class="flex items-center gap-3 mb-6">
@@ -938,7 +1070,7 @@
   </div>
 
   <script src="js/location.js?v=2.1"></script>
-  <script src="js/shop.js?v=3.1"></script>
+  <script src="js/shop.js?v=3.3"></script>
 </body>
 
 </html>
