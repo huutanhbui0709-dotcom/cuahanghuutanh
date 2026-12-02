@@ -4959,6 +4959,7 @@ initRealtimeUpdates();
 // =====================================================================
 let selectedInvoiceFiles = [];
 let parsedInvoicesList = [];
+let lastInvoiceResults = [];
 
 function handleInvoiceDragOver(e) {
   e.preventDefault();
@@ -5100,6 +5101,7 @@ document.addEventListener('paste', function (e) {
 function clearInvoiceSelection() {
   selectedInvoiceFiles = [];
   parsedInvoicesList = [];
+  lastInvoiceResults = [];
   const fileInput = document.getElementById('invoiceFileInput');
   if (fileInput) fileInput.value = '';
   const uploadText = document.getElementById('invoiceUploadText');
@@ -5435,10 +5437,12 @@ function renderInvoiceResults(results) {
   container.innerHTML = '';
 
   if (!results || results.length === 0) {
+    lastInvoiceResults = [];
     container.innerHTML = '<div class="admin-card"><p>Không có kết quả trả về.</p></div>';
     return;
   }
 
+  lastInvoiceResults = results;
   parsedInvoicesList = results.map(r => r.ok ? r.data : null);
 
   // Đối chiếu chéo ngay lập tức với danh sách Nhà Cung Cấp & Sản Phẩm hiện có trên client
@@ -5586,6 +5590,13 @@ function renderInvoiceResults(results) {
           <td style="text-align: right;">${(p.price || 0).toLocaleString('vi-VN')}</td>
           <td style="text-align: right; font-weight: 600;">${(p.amount || 0).toLocaleString('vi-VN')}</td>
           <td style="text-align: right; color: #16a34a; font-weight: 500;">${p.taxPercent !== undefined ? p.taxPercent + '%' : '0%'}</td>
+          <td style="text-align: center; vertical-align: middle;">
+            <button type="button" class="btn-act btn-act-delete" title="Xóa sản phẩm này khỏi danh sách"
+              onclick="removeParsedInvoiceProduct(${index}, ${pIdx})"
+              style="width: 28px; height: 28px; border-radius: 7px; border: 1px solid #fecaca; background: #fef2f2; color: #ef4444; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </td>
         </tr>
       `;
     });
@@ -5773,10 +5784,11 @@ function renderInvoiceResults(results) {
               <th style="text-align: right;">Đơn giá</th>
               <th style="text-align: right;">Thành tiền</th>
               <th style="text-align: right;">Thuế (%)</th>
+              <th style="width: 52px; text-align: center;">Xóa</th>
             </tr>
           </thead>
           <tbody>
-            ${tableRows || '<tr><td colspan="6" style="text-align:center;">Không có sản phẩm nào.</td></tr>'}
+            ${tableRows || '<tr><td colspan="7" style="text-align:center;">Không có sản phẩm nào.</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -5801,6 +5813,23 @@ function renderInvoiceResults(results) {
   if (btnProcessNoAi) btnProcessNoAi.removeAttribute('disabled');
   const btnClear = document.getElementById('btnClearInvoices');
   if (btnClear) btnClear.style.display = 'inline-block';
+}
+
+function removeParsedInvoiceProduct(invIndex, prodIndex) {
+  const inv = parsedInvoicesList && parsedInvoicesList[invIndex];
+  if (!inv || !Array.isArray(inv.products) || !inv.products[prodIndex]) return;
+
+  // Lưu lại các chỉnh sửa ở bảng sản phẩm mới trước khi re-render
+  parsedInvoicesList.forEach((_, idx) => {
+    if (typeof syncNewProductsFromDOM === 'function') syncNewProductsFromDOM(idx);
+  });
+
+  const removed = inv.products.splice(prodIndex, 1)[0];
+  renderInvoiceResults(lastInvoiceResults);
+  showInvoiceResultTab(invIndex);
+
+  const removedName = removed && removed.name ? removed.name : 'sản phẩm';
+  showToast(`<i class="fa-solid fa-trash-can"></i> Đã xóa <strong>${escapeHtml(removedName)}</strong> khỏi danh sách sản phẩm.`, 'info');
 }
 
 function showInvoiceResultTab(index) {
