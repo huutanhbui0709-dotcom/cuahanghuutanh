@@ -677,13 +677,13 @@
               </button>
               <button
                 class="product-sub-tab-btn px-4 py-2 rounded-full font-semibold text-xs transition flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200"
-                id="productSubTabBtn-import" onclick="switchProductSubTab('import', this)">
-                <i class="fa-solid fa-file-import text-blue-600"></i> Import & Đồng bộ
+                id="productSubTabBtn-types" onclick="switchProductSubTab('types', this)">
+                <i class="fa-solid fa-tags text-emerald-600"></i> Loại sản phẩm
               </button>
               <button
                 class="product-sub-tab-btn px-4 py-2 rounded-full font-semibold text-xs transition flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200"
-                id="productSubTabBtn-types" onclick="switchProductSubTab('types', this)">
-                <i class="fa-solid fa-tags text-emerald-600"></i> Loại sản phẩm
+                id="productSubTabBtn-import" onclick="switchProductSubTab('import', this)">
+                <i class="fa-solid fa-file-import text-blue-600"></i> Import & Đồng bộ
               </button>
             </div>
           </div>
@@ -939,10 +939,10 @@
                 </div>
               </div>
 
-              <div class="mt-4 mb-4 flex flex-wrap items-center gap-3">
-                <div class="relative flex-1 min-w-[220px] max-w-sm">
+              <div class="admin-toolbar-row mt-4">
+                <div class="admin-search-wrap">
                   <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                  <input type="text" id="productTypeSearch" class="filter-input w-full pl-9 text-sm rounded-xl border border-slate-200"
+                  <input type="text" id="productTypeSearch" class="admin-filter-input"
                     placeholder="Tìm tên loại sản phẩm..." oninput="renderProductTypesTable()" />
                 </div>
               </div>
