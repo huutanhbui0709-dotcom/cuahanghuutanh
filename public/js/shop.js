@@ -1383,14 +1383,18 @@ function applySettingsUI(settings) {
   if (phone) phone.innerHTML = `<span class="text-amber-400 flex-shrink-0"><i class="fa-solid fa-phone"></i></span><span><strong>SĐT:</strong> ${settings.phone || '-'}</span>`;
   if (email) email.innerHTML = `<span class="text-amber-400 flex-shrink-0"><i class="fa-solid fa-envelope"></i></span><span><strong>Email:</strong> ${settings.email || '-'}</span>`;
 
-  // Cập nhật Zalo & Giờ mở cửa trên Sidebar phải
+  // Cập nhật Zalo & Giờ mở cửa trên Sidebar phải + bong bóng Zalo mobile
   const rawPhone = String(settings.phone || '0945 592 209').trim();
-  const zaloDigits = rawPhone.replace(/\D/g, '');
+  const primaryPhone = rawPhone.split(/[|,;/]/)[0].trim();
+  const zaloDigits = primaryPhone.replace(/\D/g, '');
+  const zaloUrl = zaloDigits ? `https://zalo.me/${zaloDigits}` : 'https://zalo.me/0945592209';
+  window.__shopZaloUrl = zaloUrl;
+
   const zaloLinkEl = document.getElementById('sidebarZaloLink');
   const zaloPhoneEl = document.getElementById('sidebarZaloPhone');
   const openHoursEl = document.getElementById('sidebarOpenHours');
-  if (zaloLinkEl && zaloDigits) zaloLinkEl.href = `https://zalo.me/${zaloDigits}`;
-  if (zaloPhoneEl) zaloPhoneEl.textContent = rawPhone || '0945 592 209';
+  if (zaloLinkEl) zaloLinkEl.href = zaloUrl;
+  if (zaloPhoneEl) zaloPhoneEl.textContent = primaryPhone || '0945 592 209';
   if (openHoursEl) openHoursEl.textContent = settings.openHours || '07:00 – 18:00 (Thứ 2 – CN)';
   if (map) {
     if (settings.mapUrl) {
