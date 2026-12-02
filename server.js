@@ -1998,7 +1998,7 @@ app.post('/api/admin/products', requireAdmin, upload.single('image'), async (req
     return res.status(409).json({ ok: false, message: 'Mã sản phẩm đã tồn tại.' });
   }
 
-  const { enableUpsell, upsellCriteria, upsellProducts } = req.body || {};
+  const { enableUpsell, upsellCriteria, upsellProducts, cost_price } = req.body || {};
   let parsedUpsellProducts = [];
   if (upsellProducts) {
     try {
@@ -2014,6 +2014,7 @@ app.post('/api/admin/products', requireAdmin, upload.single('image'), async (req
     ma: cleanMa,
     ten: cleanTen,
     gia: parseInt(gia, 10) || 0,
+    cost_price: parseInt(cost_price, 10) || 0,
     donvi: String(donvi || '').trim(),
     loai: String(loai || 'Hàng hóa thường').trim(),
     trangthai: String(trangthai || 'Đang theo dõi').trim(),
@@ -2066,9 +2067,10 @@ app.put('/api/admin/products/update', requireAdmin, upload.single('image'), asyn
   const product = productsList.find((p) => p.ma === maParam);
   if (!product) return res.status(404).json({ ok: false, message: 'Không tìm thấy sản phẩm.' });
 
-  const { ten, gia, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
+  const { ten, gia, cost_price, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
   if (ten !== undefined) product.ten = String(ten).trim();
   if (gia !== undefined) product.gia = parseInt(gia, 10) || 0;
+  if (cost_price !== undefined) product.cost_price = parseInt(cost_price, 10) || 0;
   if (donvi !== undefined) product.donvi = String(donvi).trim();
   if (loai !== undefined) product.loai = String(loai).trim();
   if (trangthai !== undefined) product.trangthai = String(trangthai).trim();
@@ -2151,9 +2153,10 @@ app.put('/api/admin/products/:ma?', requireAdmin, upload.single('image'), async 
   const product = productsList.find((p) => p.ma === maParam);
   if (!product) return res.status(404).json({ ok: false, message: 'Không tìm thấy sản phẩm.' });
 
-  const { ten, gia, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
+  const { ten, gia, cost_price, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
   if (ten !== undefined) product.ten = String(ten).trim();
   if (gia !== undefined) product.gia = parseInt(gia, 10) || 0;
+  if (cost_price !== undefined) product.cost_price = parseInt(cost_price, 10) || 0;
   if (donvi !== undefined) product.donvi = String(donvi).trim();
   if (loai !== undefined) product.loai = String(loai).trim();
   if (trangthai !== undefined) product.trangthai = String(trangthai).trim();
@@ -2300,21 +2303,29 @@ app.post('/api/admin/products/import', requireAdmin, async (req, res) => {
 
     const existing = products.find((p) => String(p.ma).trim() === ma);
     if (existing) {
-      // Cập nhật thông tin sản phẩm đã tồn tại
+      // Cập nhật thông tin sản phẩm đã tồn tại (giá từ file import/hóa đơn là Giá vốn, Giá bán mặc định giữ nguyên hoặc = 0)
       existing.ten = ten;
-      existing.gia = parseInt(row.gia, 10) || 0;
+      if (row.cost_price !== undefined) {
+        existing.cost_price = parseInt(row.cost_price, 10) || 0;
+      }
+      if (row.gia !== undefined) {
+        existing.gia = parseInt(row.gia, 10) || 0;
+      } else if (existing.gia === undefined || existing.gia === null) {
+        existing.gia = 0;
+      }
       existing.donvi = String(row.donvi || '').trim();
       existing.loai = String(row.loai || existing.loai || 'Hàng hóa thường').trim();
       existing.trangthai = String(row.trangthai || existing.trangthai || 'Đang theo dõi').trim();
       existing.updatedAt = Date.now();
       updated++;
     } else {
-      // Thêm sản phẩm mới
+      // Thêm sản phẩm mới (mặc định Giá bán = 0, giá nhập/import là Giá vốn)
       products.push({
         stt: products.length + 1,
         ma,
         ten,
-        gia: parseInt(row.gia, 10) || 0,
+        gia: row.gia !== undefined ? (parseInt(row.gia, 10) || 0) : 0,
+        cost_price: row.cost_price !== undefined ? (parseInt(row.cost_price, 10) || 0) : 0,
         donvi: String(row.donvi || '').trim(),
         loai: String(row.loai || 'Hàng hóa thường').trim(),
         trangthai: String(row.trangthai || 'Đang theo dõi').trim(),
