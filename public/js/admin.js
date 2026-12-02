@@ -5136,6 +5136,7 @@ async function processInvoices(mode = 'ai') {
 
   const allResults = [];
   const totalFiles = selectedInvoiceFiles.length;
+  const reservedCodes = [];
 
   try {
     // Gửi từng file một để tránh vượt giới hạn 4.5MB / timeout 60s của Vercel
@@ -5150,6 +5151,9 @@ async function processInvoices(mode = 'ai') {
 
       const formData = new FormData();
       formData.append('mode', mode);
+      if (reservedCodes.length > 0) {
+        formData.append('reservedCodes', JSON.stringify(reservedCodes));
+      }
       formData.append('files', file);
 
       let res;
@@ -5196,6 +5200,11 @@ async function processInvoices(mode = 'ai') {
       }
 
       if (Array.isArray(data.results)) {
+        data.results.forEach(r => {
+          if (r && r.ok && r.data && r.data.resolvedDocumentNumber && !r.data.isDuplicateInInventory) {
+            reservedCodes.push(r.data.resolvedDocumentNumber);
+          }
+        });
         allResults.push(...data.results);
       }
     }
@@ -5554,7 +5563,8 @@ function renderInvoiceResults(results) {
 
     const invoiceNumStripped = inv.invoiceNumber ? String(inv.invoiceNumber).replace(/^0+/, '') : '';
     const serialStr = inv.serial || '';
-    const documentNumber = invoiceNumStripped ? (invoiceNumStripped + serialStr) : (serialStr || 'Invoice');
+    const fallbackDocNum = invoiceNumStripped ? (invoiceNumStripped + serialStr) : (serialStr || 'Invoice');
+    const documentNumber = inv.resolvedDocumentNumber || fallbackDocNum;
 
     // Tạo HTML bảng sản phẩm
     let tableRows = '';
@@ -5714,7 +5724,12 @@ function renderInvoiceResults(results) {
           <p style="margin: 4px 0 0 0; font-size: 0.85rem; color: var(--muted);"><strong>Đơn vị bán:</strong> ${inv.sellerName || 'N/A'}</p>
         </div>
         <div style="font-size: 0.85rem; text-align: right; color: var(--text);">
-          <div><strong>Số chứng từ nhập kho:</strong> <code style="font-weight: 700; color: #dc2626; font-size: 0.9rem;">${documentNumber}</code></div>
+          <div><strong>Số chứng từ nhập kho:</strong> <code id="docNumCode-${index}" style="font-weight: 700; color: #dc2626; font-size: 0.9rem;">${escapeHtml(documentNumber)}</code></div>
+          ${inv.wasCodeAdjusted && inv.adjustmentReason ? `
+            <div id="docNumNote-${index}" style="font-size: 0.75rem; color: #d97706; margin-top: 2px; max-width: 360px; margin-left: auto;">
+              <i class="fa-solid fa-circle-info"></i> ${escapeHtml(inv.adjustmentReason)}
+            </div>
+          ` : `<div id="docNumNote-${index}" style="display:none;"></div>`}
           <div><strong>Ký hiệu (Serial):</strong> ${inv.serial || 'N/A'}</div>
           <div><strong>Số hóa đơn (Số HĐ):</strong> ${inv.invoiceNumber || 'N/A'}</div>
           <div><strong>Mã thuế/Cơ quan thuế:</strong> ${inv.taxCode || 'N/A'}</div>
@@ -5722,15 +5737,23 @@ function renderInvoiceResults(results) {
         </div>
       </div>
 
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
         <span style="font-size: 0.9rem; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 8px;">
           Danh sách sản phẩm
           <span style="background: #e0f2fe; color: #0369a1; font-size: 0.8rem; font-weight: 600; padding: 2px 8px; border-radius: 9999px; border: 1px solid #bae6fd;">${products.length} sản phẩm</span>
         </span>
-        <div style="display: flex; gap: 8px;">
-          <button class="btn btn-primary btn-sm btn-save-invoice-db" onclick="saveInvoiceToInventory(this, ${index})">
-            <i class="fa-solid fa-download"></i> Lưu vào Nhập kho
-          </button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          ${inv.isDuplicateInInventory ? `
+            <button class="btn btn-primary btn-sm btn-save-invoice-db" disabled
+              style="background-color: #ef4444; border-color: #ef4444; color: #ffffff;"
+              title="${inv.duplicateReceipt ? escapeHtml(`Đã trùng với phiếu ${inv.duplicateReceipt.receipt_code} ngày ${inv.duplicateReceipt.import_date || ''}`) : 'Hóa đơn đã tồn tại'}">
+              <i class="fa-solid fa-triangle-exclamation"></i> Đã tồn tại (Không thể lưu trùng)
+            </button>
+          ` : `
+            <button class="btn btn-primary btn-sm btn-save-invoice-db" onclick="saveInvoiceToInventory(this, ${index})">
+              <i class="fa-solid fa-download"></i> Lưu vào Nhập kho
+            </button>
+          `}
           <button class="btn btn-success btn-sm btn-export-invoice-excel" onclick="exportSingleInvoiceExcel(${index})">
             <i class="fa-solid fa-file-excel"></i> Xuất Excel Nhập Kho
           </button>
@@ -5968,6 +5991,29 @@ async function exportSingleInvoiceExcel(index) {
   }
   syncNewProductsFromDOM(index);
 
+  // Kiểm tra trước khi xuất file nếu hóa đơn đã tồn tại từ trước trong Kho hàng
+  if (inv.isDuplicateInInventory && !inv._justSavedInSession) {
+    const dup = inv.duplicateReceipt || {};
+    const dupCode = dup.receipt_code || inv.resolvedDocumentNumber || inv.serial || '';
+    const dupDesc = [
+      dupCode ? `Mã chứng từ: ${dupCode}` : '',
+      dup.import_date ? `Ngày: ${dup.import_date}` : '',
+      dup.total_amount ? `Tổng: ${Number(dup.total_amount).toLocaleString('vi-VN')}đ` : '',
+    ].filter(Boolean).join(' · ');
+    const proceed = window.confirm(
+      `Hóa đơn này đã tồn tại trong Kho hàng (${dupDesc}).\n\nBạn có chắc chắn muốn tiếp tục xuất file Excel nhập kho không?`
+    );
+    if (!proceed) return;
+  }
+
+  // Thu thập các mã đã dùng ở những tab hóa đơn khác trong cùng phiên (để tránh trùng file khi chưa lưu vào DB)
+  const reservedCodes = [];
+  parsedInvoicesList.forEach((other, oIdx) => {
+    if (oIdx < index && other && other.resolvedDocumentNumber && !other.isDuplicateInInventory) {
+      reservedCodes.push(other.resolvedDocumentNumber);
+    }
+  });
+
   // Tìm nút xuất để tạo hiệu ứng spinner
   const btn = document.querySelector(`#invoice-content-${index} .btn-export-invoice-excel`);
   let originalHTML = '';
@@ -5983,7 +6029,7 @@ async function exportSingleInvoiceExcel(index) {
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify([inv]) // Gửi dưới dạng mảng có 1 hóa đơn
+      body: JSON.stringify({ invoices: [inv], reservedCodes })
     });
 
     if (!res.ok) {
@@ -5991,15 +6037,25 @@ async function exportSingleInvoiceExcel(index) {
       throw new Error(errData.message || 'Lỗi xuất file từ máy chủ.');
     }
 
+    const serverResolvedCode = (res.headers.get('X-Resolved-Document-Number') || '').trim();
+    const wasAdjusted = res.headers.get('X-Code-Adjusted') === '1';
+
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
 
-    // Tương đồng định dạng 'Số chứng từ' trên server (Số HĐ bỏ 0 + Serial)
+    // Ưu tiên mã chứng từ đã được server kiểm tra & xử lý trùng trước khi xuất Excel
     const invoiceNumStripped = inv.invoiceNumber ? String(inv.invoiceNumber).replace(/^0+/, '') : '';
     const serialStr = inv.serial || '';
-    const documentNumber = invoiceNumStripped ? (invoiceNumStripped + serialStr) : (serialStr || 'Invoice');
+    const fallbackDocNum = invoiceNumStripped ? (invoiceNumStripped + serialStr) : (serialStr || 'Invoice');
+    const documentNumber = serverResolvedCode || inv.resolvedDocumentNumber || fallbackDocNum;
+
+    if (serverResolvedCode) {
+      inv.resolvedDocumentNumber = serverResolvedCode;
+      const codeEl = document.getElementById(`docNumCode-${index}`);
+      if (codeEl) codeEl.textContent = serverResolvedCode;
+    }
 
     a.download = `Phieu_Nhap_Kho_${documentNumber}.xlsx`;
     document.body.appendChild(a);
@@ -6007,7 +6063,12 @@ async function exportSingleInvoiceExcel(index) {
     a.remove();
     window.URL.revokeObjectURL(url);
 
-    showToast('<i class="fa-solid fa-circle-check"></i> Đã xuất file nhập kho thành công!', 'success');
+    showToast(
+      wasAdjusted
+        ? `<i class="fa-solid fa-circle-check"></i> Đã xuất <strong>Phieu_Nhap_Kho_${escapeHtml(documentNumber)}.xlsx</strong> (tự động đổi mã tránh trùng)!`
+        : '<i class="fa-solid fa-circle-check"></i> Đã xuất file nhập kho thành công!',
+      'success'
+    );
   } catch (err) {
     console.error(err);
     showToast(`<i class="fa-solid fa-xmark"></i> Lỗi: ${err.message}`, 'error');
@@ -6042,7 +6103,9 @@ async function saveInvoiceToInventory(btn, index) {
 
     const data = await res.json().catch(() => ({}));
     if (res.status === 409 || data.isDuplicate) {
-      showToast('<i class="fa-solid fa-triangle-exclamation"></i> Hóa đơn đã tồn tại trong hệ thống, không thể lưu trùng!', 'error');
+      inv.isDuplicateInInventory = true;
+      if (data.existingReceipt) inv.duplicateReceipt = data.existingReceipt;
+      showToast('<i class="fa-solid fa-triangle-exclamation"></i> ' + (data.message || 'Hóa đơn đã tồn tại trong hệ thống, không thể lưu trùng!'), 'error');
       btn.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Đã tồn tại (Không thể lưu trùng)';
       btn.setAttribute('disabled', 'true');
       btn.style.backgroundColor = '#ef4444';
@@ -6053,6 +6116,14 @@ async function saveInvoiceToInventory(btn, index) {
 
     if (!res.ok || !(data.ok || data.success)) {
       throw new Error(data.message || 'Lỗi lưu phiếu nhập kho từ hóa đơn.');
+    }
+
+    inv._justSavedInSession = true;
+    inv.isDuplicateInInventory = true;
+    if (data.receipt_code) {
+      inv.resolvedDocumentNumber = data.receipt_code;
+      const codeEl = document.getElementById(`docNumCode-${index}`);
+      if (codeEl) codeEl.textContent = data.receipt_code;
     }
 
     showToast('<i class="fa-solid fa-circle-check"></i> Lưu phiếu nhập kho thành công! <a href="#" onclick="openInventoryReceiptDetail(' + data.receiptId + '); return false;" style="color: #60a5fa; text-decoration: underline; margin-left: 8px; font-weight: bold;">Xem chi tiết</a>', 'success');

@@ -27,6 +27,10 @@ const rateLimit = rateLimitModule.rateLimit || rateLimitModule.default || rateLi
 const multer = require('multer');
 const { uploadImageFile, deleteImageFile, listFiles } = require('./lib/storage');
 const { sendOrderNotification, testEmailConnection } = require('./lib/mailer');
+const {
+  loadExistingReceiptsForCheck,
+  resolveReceiptCodeForInvoice,
+} = require('./lib/receipt-code');
 let vercelWaitUntil = null;
 try {
   vercelWaitUntil = require('@vercel/functions').waitUntil;
@@ -2875,61 +2879,31 @@ app.post('/api/admin/inventory/save-from-invoice', requireAdmin, async (req, res
   }
 
   try {
-    const invoiceNum = String(invoiceData.invoiceNumber || '').trim();
-    const serial = String(invoiceData.serial || '').trim();
-    const taxCode = String(invoiceData.taxCode || '').trim();
+    const existingReceipts = await loadExistingReceiptsForCheck({
+      sql,
+      isVercel: IS_VERCEL,
+      localReceipts: stockReceipts,
+    });
+    const resolution = resolveReceiptCodeForInvoice(invoiceData, existingReceipts);
+    const { invoiceNum, serial, taxCode } = resolution.summary;
 
     if (!invoiceNum && !serial) {
       return res.status(400).json({ ok: false, message: 'Hóa đơn thiếu Số hóa đơn hoặc Ký hiệu (Serial).' });
     }
 
-    // --- Tạo mã chứng từ từ số HĐ + serial (giống exportSingleInvoiceExcel) ---
-    const invoiceNumStripped = invoiceNum.replace(/^0+/, '');
-    const receipt_code = (invoiceNumStripped + serial) || ('HDAI-' + Date.now());
-
-    // --- Kiểm tra trùng bằng: invoice_number + serial + taxCode ---
-    const dupKey = `${invoiceNum}|${serial}|${taxCode}`.toLowerCase();
-
-    if (IS_VERCEL) {
-      // Kiểm tra trùng theo invoice_number + serial + taxCode
-      const dupCheck = await sql`
-        SELECT id FROM stock_receipts
-        WHERE LOWER(invoice_number) = LOWER(${invoiceNum})
-          AND LOWER(serial_number) = LOWER(${serial})
-          AND LOWER(tax_code) = LOWER(${taxCode})
-        LIMIT 1
-      `;
-      // Kiểm tra trùng theo receipt_code (bắt phiếu cũ không có invoice_number)
-      const dupByCodeCheck = await sql`
-        SELECT id FROM stock_receipts
-        WHERE LOWER(receipt_code) = LOWER(${receipt_code})
-        LIMIT 1
-      `;
-      if (dupCheck.rows.length > 0 || dupByCodeCheck.rows.length > 0) {
-        return res.status(409).json({
-          ok: false,
-          isDuplicate: true,
-          message: `Hóa đơn này [Số HĐ: ${invoiceNum} / Serial: ${serial}] đã được lưu vào hệ thống trước đó!`
-        });
-      }
-    } else {
-      // Kiểm tra trùng theo invoice_number + serial + taxCode
-      const dup = stockReceipts.find(r => {
-        const rKey = `${r.invoice_number || ''}|${r.serial_number || ''}|${r.tax_code || ''}`.toLowerCase();
-        return rKey === dupKey;
+    if (resolution.isDuplicate) {
+      const dupInfo = resolution.duplicateReceipt || {};
+      return res.status(409).json({
+        ok: false,
+        isDuplicate: true,
+        existingReceipt: dupInfo,
+        receipt_code: resolution.resolvedDocumentNumber,
+        message: `Hóa đơn này [Chứng từ: ${resolution.resolvedDocumentNumber}${dupInfo.import_date ? ` · Ngày: ${dupInfo.import_date}` : ''}] đã tồn tại với thông tin trùng khớp trong hệ thống!`
       });
-      // Kiểm tra trùng theo receipt_code (bắt phiếu cũ không có invoice_number)
-      const dupByCode = stockReceipts.find(r =>
-        String(r.receipt_code || '').trim().toLowerCase() === receipt_code.toLowerCase()
-      );
-      if (dup || dupByCode) {
-        return res.status(409).json({
-          ok: false,
-          isDuplicate: true,
-          message: `Hóa đơn này [Số HĐ: ${invoiceNum} / Serial: ${serial}] đã được lưu vào hệ thống trước đó!`
-        });
-      }
     }
+
+    // Nếu trùng mã gốc với một phiếu KHÁC thông tin (vd Số HĐ N/A), tự động dùng mã đã gắn ngày (VD: 2C26MAB0211)
+    const receipt_code = resolution.resolvedDocumentNumber;
 
     // --- Load fresh suppliers for matching ---
     let suppliersList = [...suppliers];
@@ -3130,7 +3104,13 @@ app.post('/api/admin/inventory/save-from-invoice', requireAdmin, async (req, res
       await broadcastUpdate('products_updated');
     }
 
-    res.json({ ok: true, message: 'Đã lưu phiếu nhập kho từ hóa đơn thành công!', receiptId });
+    res.json({
+      ok: true,
+      message: 'Đã lưu phiếu nhập kho từ hóa đơn thành công!',
+      receiptId,
+      receipt_code,
+      wasCodeAdjusted: resolution.wasCodeAdjusted,
+    });
 
   } catch (err) {
     console.error('Lỗi save-from-invoice:', err);

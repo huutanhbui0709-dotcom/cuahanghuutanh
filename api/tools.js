@@ -29,6 +29,10 @@ const {
   INVENTORY_IMPORT_SCHEMA,
 } = require('../lib/misa-template');
 const { parseInvoiceDirectly } = require('../lib/invoice-parser');
+const {
+  loadExistingReceiptsForCheck,
+  resolveReceiptCodeForInvoice,
+} = require('../lib/receipt-code');
 
 const IS_VERCEL = !!process.env.VERCEL;
 const SESSION_SECRET = process.env.SESSION_SECRET || 'change-this-secret-please';
@@ -434,7 +438,32 @@ app.post('/api/tools/parse-invoice', requireAdmin, uploadInvoice.array('files', 
     }
 
     const mode = (req.body && req.body.mode) || req.query.mode || 'ai';
-    const { products: systemProducts, suppliers: systemSuppliers } = await getFreshProductsAndSuppliers();
+    let reservedArr = [];
+    if (req.body && req.body.reservedCodes) {
+      try {
+        const parsedRes = typeof req.body.reservedCodes === 'string'
+          ? JSON.parse(req.body.reservedCodes)
+          : req.body.reservedCodes;
+        if (Array.isArray(parsedRes)) reservedArr = parsedRes;
+      } catch (_) {}
+    }
+    const reservedCodes = new Set(reservedArr);
+
+    const [{ products: systemProducts, suppliers: systemSuppliers }, existingReceipts] = await Promise.all([
+      getFreshProductsAndSuppliers(),
+      loadExistingReceiptsForCheck({ sql, isVercel: IS_VERCEL, dataDir: path.join(__dirname, '..', 'data') }),
+    ]);
+
+    function attachReceiptResolution(inv) {
+      const resolution = resolveReceiptCodeForInvoice(inv, existingReceipts, reservedCodes);
+      inv.resolvedDocumentNumber = resolution.resolvedDocumentNumber;
+      inv.originalDocumentNumber = resolution.originalDocumentNumber;
+      inv.wasCodeAdjusted = resolution.wasCodeAdjusted;
+      inv.adjustmentReason = resolution.adjustmentReason;
+      inv.isDuplicateInInventory = resolution.isDuplicate;
+      inv.duplicateReceipt = resolution.duplicateReceipt;
+    }
+
     const results = [];
 
     // ── CHẾ ĐỘ 1: PHÂN TÍCH TRỰC TIẾP KHÔNG DÙNG AI (NHANH, MIỄN PHÍ) ───
@@ -447,6 +476,7 @@ app.post('/api/tools/parse-invoice', requireAdmin, uploadInvoice.array('files', 
           for (let invIdx = 0; invIdx < invoiceList.length; invIdx++) {
             const inv = invoiceList[invIdx];
             matchInvoiceProductsAndSuppliers(inv, systemProducts, systemSuppliers);
+            attachReceiptResolution(inv);
 
             const displayFileName = invoiceList.length > 1
               ? `${originalName} (HĐ ${invIdx + 1}${inv.invoiceNumber ? ` - Số ${inv.invoiceNumber}` : ''})`
@@ -648,6 +678,7 @@ Lưu ý: "taxPercent" là phần trăm thuế suất GTGT (VAT) áp dụng riên
           const inv = invoiceList[invIdx];
 
           matchInvoiceProductsAndSuppliers(inv, systemProducts, systemSuppliers);
+          attachReceiptResolution(inv);
 
           const displayFileName = invoiceList.length > 1
             ? `${originalName} (HĐ ${invIdx + 1}${inv.invoiceNumber ? ` - Số ${inv.invoiceNumber}` : ''})`
@@ -682,14 +713,21 @@ Lưu ý: "taxPercent" là phần trăm thuế suất GTGT (VAT) áp dụng riên
 // =====================================================================
 app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
   try {
-    let invoices = req.body;
-    if (!invoices) return res.status(400).json({ ok: false, message: 'Dữ liệu hóa đơn không hợp lệ.' });
-    if (!Array.isArray(invoices)) invoices = [invoices];
+    let body = req.body;
+    if (!body) return res.status(400).json({ ok: false, message: 'Dữ liệu hóa đơn không hợp lệ.' });
+    let invoices = Array.isArray(body) ? body : (Array.isArray(body.invoices) ? body.invoices : [body]);
+    const reservedCodes = new Set(Array.isArray(body.reservedCodes) ? body.reservedCodes : []);
 
     const templatePath = path.join(__dirname, '..', 'data', 'template', 'Nhap_khau_phieu_nhap_kho.xlsx');
     if (!fs.existsSync(templatePath)) {
       return res.status(404).json({ ok: false, message: 'Không tìm thấy file template Nhap_khau_phieu_nhap_kho.xlsx' });
     }
+
+    const existingReceipts = await loadExistingReceiptsForCheck({
+      sql,
+      isVercel: IS_VERCEL,
+      dataDir: path.join(__dirname, '..', 'data'),
+    });
 
     applyExcelJsPatch();
     const ExcelJS = require('exceljs');
@@ -748,8 +786,17 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
     }
 
     let currentRow = dataStartRow;
+    const resolvedDocNumbers = [];
+    let anyAdjusted = false;
+    let anyDuplicate = false;
 
     for (const inv of invoices) {
+      const resolution = resolveReceiptCodeForInvoice(inv, existingReceipts, reservedCodes);
+      const documentNumber = resolution.resolvedDocumentNumber;
+      resolvedDocNumbers.push(documentNumber);
+      if (resolution.wasCodeAdjusted) anyAdjusted = true;
+      if (resolution.isDuplicate) anyDuplicate = true;
+
       const sellerNameNormalized = normalizeName(inv.sellerName);
       const foundSupplier = suppliersList.find(s => {
         const supNorm = normalizeName(s.name);
@@ -770,7 +817,10 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
         if (d && m && y) dateStr = `${d}/${m}/${y}`;
       }
 
-      const descriptionText = `Nhập kho hàng hóa hóa đơn của NCC ${supplierCode} - Số HĐ: ${inv.invoiceNumber || inv.serial || ''} ngày ${dateStr}`;
+      const invRefLabel = (inv.invoiceNumber && !/^(?:n\/a|null|undefined|-+)$/i.test(String(inv.invoiceNumber).trim()))
+        ? inv.invoiceNumber
+        : documentNumber;
+      const descriptionText = `Nhập kho hàng hóa hóa đơn của NCC ${supplierCode} - Số HĐ: ${invRefLabel} ngày ${dateStr}`;
       const invProducts = inv.products || [];
 
       for (let pIdx = 0; pIdx < invProducts.length; pIdx++) {
@@ -789,10 +839,6 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
         if (colIndices.importType || !detected) row.getCell(importTypeCol).value = defaultImportType;
         if (colIndices.warehouseCode) row.getCell(colIndices.warehouseCode).value = defaultWarehouseCode;
         if (colIndices.date) row.getCell(colIndices.date).value = dateStr;
-
-        const invoiceNumStripped = inv.invoiceNumber ? String(inv.invoiceNumber).replace(/^0+/, '') : '';
-        const serialStr = inv.serial || '';
-        const documentNumber = invoiceNumStripped ? (invoiceNumStripped + serialStr) : serialStr;
 
         if (colIndices.serial) row.getCell(colIndices.serial).value = documentNumber;
         if (colIndices.supplierCode) row.getCell(colIndices.supplierCode).value = supplierCode;
@@ -867,8 +913,12 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
       }
     }
 
+    const resolvedHeaderVal = resolvedDocNumbers.join(',');
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename=Nhap_khau_phieu_nhap_kho_export.xlsx');
+    if (resolvedHeaderVal) res.setHeader('X-Resolved-Document-Number', resolvedHeaderVal);
+    res.setHeader('X-Code-Adjusted', anyAdjusted ? '1' : '0');
+    res.setHeader('X-Duplicate-In-Inventory', anyDuplicate ? '1' : '0');
     await workbook.xlsx.write(res);
     res.end();
   } catch (err) {
