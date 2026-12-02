@@ -786,6 +786,10 @@
             <span class="text-amber-400 flex-shrink-0"><i class="fa-solid fa-envelope"></i></span>
             <span>Email: Đang tải...</span>
           </p>
+          <p id="footer-hours" class="flex items-start gap-2.5">
+            <span class="text-amber-400 flex-shrink-0"><i class="fa-regular fa-clock"></i></span>
+            <span><strong>Giờ mở cửa:</strong> 07:00 – 18:00 (Thứ 2 – CN)</span>
+          </p>
         </div>
       </div>
       <div class="rounded-xl overflow-hidden shadow-lg border border-slate-800 h-[250px] bg-slate-950"
@@ -805,16 +809,18 @@
     <i class="fa-solid fa-arrow-up text-base sm:text-lg"></i>
   </button>
 
-  <!-- ===== FACEBOOK MESSENGER & ZALO FLOATING WIDGETS ===== -->
+  <!-- ===== FACEBOOK MESSENGER, ZALO & QUICK CONTACT FLOATING WIDGETS ===== -->
   <style>
     /* =================================================================
      * CSS anchor:
-     *   - #fbChatWrapper  : bottom:95px  / right:20px
-     *   - #zaloChatWrapper: bottom:165px / right:20px (hien duoi 1440px)
+     *   - #fbChatWrapper    : bottom:95px  / right:20px
+     *   - #zaloChatWrapper  : bottom:165px / right:20px (hien duoi 1440px)
+     *   - #quickContactBubble: bottom:235px / right:20px (hien duoi 1440px)
      * Moi di chuyen CHI qua style.transform = translate3d(X,Y,0).
      * ================================================================= */
     #fbChatWrapper,
-    #zaloChatWrapper {
+    #zaloChatWrapper,
+    #quickContactBubble {
       position: fixed;
       right: 20px;
       width: 56px;
@@ -839,8 +845,14 @@
       box-shadow: 0 4px 18px rgba(0, 104, 255, 0.45);
     }
 
+    #quickContactBubble {
+      bottom: 235px;
+      box-shadow: 0 4px 18px rgba(245, 158, 11, 0.45);
+    }
+
     @media (min-width: 1440px) {
-      #zaloChatWrapper {
+      #zaloChatWrapper,
+      #quickContactBubble {
         display: none;
       }
     }
@@ -853,6 +865,10 @@
       box-shadow: 0 6px 24px rgba(0, 128, 255, 0.55);
     }
 
+    #quickContactBubble:hover {
+      box-shadow: 0 6px 24px rgba(234, 88, 12, 0.55);
+    }
+
     #fbChatWrapper.fb--dragging {
       cursor: grabbing;
       box-shadow: 0 8px 28px rgba(6, 127, 181, 0.55);
@@ -863,8 +879,14 @@
       box-shadow: 0 8px 28px rgba(0, 104, 255, 0.6);
     }
 
+    #quickContactBubble.fb--dragging {
+      cursor: grabbing;
+      box-shadow: 0 8px 28px rgba(234, 88, 12, 0.6);
+    }
+
     #fbChatInner,
-    #zaloChatInner {
+    #zaloChatInner,
+    #quickContactInner {
       width: 100%;
       height: 100%;
       border-radius: 50%;
@@ -883,25 +905,35 @@
       background: linear-gradient(135deg, #0068ff 0%, #00a2ff 100%);
     }
 
+    #quickContactInner {
+      background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+      color: #ffffff;
+      font-size: 22px;
+    }
+
     #fbChatWrapper:hover #fbChatInner,
-    #zaloChatWrapper:hover #zaloChatInner {
+    #zaloChatWrapper:hover #zaloChatInner,
+    #quickContactBubble:hover #quickContactInner {
       transform: scale(1.08);
     }
 
     #fbChatWrapper.fb--dragging #fbChatInner,
-    #zaloChatWrapper.fb--dragging #zaloChatInner {
+    #zaloChatWrapper.fb--dragging #zaloChatInner,
+    #quickContactBubble.fb--dragging #quickContactInner {
       transform: scale(1.13);
     }
 
     #fbChatInner svg,
-    #zaloChatInner svg {
+    #zaloChatInner svg,
+    #quickContactInner svg {
       width: 30px;
       height: 30px;
       fill: #fff;
     }
 
     #fbChatWrapper::after,
-    #zaloChatWrapper::after {
+    #zaloChatWrapper::after,
+    #quickContactBubble::after {
       position: absolute;
       right: calc(100% + 10px);
       top: 50%;
@@ -926,11 +958,22 @@
       content: 'Chat Zalo';
     }
 
+    #quickContactBubble::after {
+      content: 'Liên hệ nhanh';
+    }
+
     #fbChatWrapper:hover:not(.fb--dragging)::after,
-    #zaloChatWrapper:hover:not(.fb--dragging)::after {
+    #zaloChatWrapper:hover:not(.fb--dragging)::after,
+    #quickContactBubble:hover:not(.fb--dragging)::after {
       opacity: 1;
     }
   </style>
+
+  <div id="quickContactBubble" title="Liên hệ nhanh / Xem địa chỉ & bản đồ">
+    <div id="quickContactInner">
+      <i class="fa-solid fa-headset"></i>
+    </div>
+  </div>
 
   <div id="zaloChatWrapper" title="Chat voi chung toi qua Zalo">
     <div id="zaloChatInner">
@@ -1038,6 +1081,15 @@
         var zaloUrl = window.__shopZaloUrl || 'https://zalo.me/0945592209';
         window.open(zaloUrl, '_blank', 'noopener,noreferrer');
       });
+
+      initFloatingChatBubble(document.getElementById('quickContactBubble'), function () {
+        if (typeof scrollToFooter === 'function') {
+          scrollToFooter();
+        } else {
+          var footer = document.getElementById('siteFooter') || document.querySelector('footer');
+          if (footer) footer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
     })();
   </script>
 
@@ -1097,7 +1149,7 @@
   </div>
 
   <script src="js/location.js?v=2.1"></script>
-  <script src="js/shop.js?v=3.4"></script>
+  <script src="js/shop.js?v=3.5"></script>
 </body>
 
 </html>

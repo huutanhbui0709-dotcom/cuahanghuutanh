@@ -1396,6 +1396,10 @@ function applySettingsUI(settings) {
   if (zaloLinkEl) zaloLinkEl.href = zaloUrl;
   if (zaloPhoneEl) zaloPhoneEl.textContent = primaryPhone || '0945 592 209';
   if (openHoursEl) openHoursEl.textContent = settings.openHours || '07:00 – 18:00 (Thứ 2 – CN)';
+  const footerHoursEl = document.getElementById('footer-hours');
+  if (footerHoursEl) {
+    footerHoursEl.innerHTML = `<span class="text-amber-400 flex-shrink-0"><i class="fa-regular fa-clock"></i></span><span><strong>Giờ mở cửa:</strong> ${escapeHtml(settings.openHours || '07:00 – 18:00 (Thứ 2 – CN)')}</span>`;
+  }
   if (map) {
     if (settings.mapUrl) {
       map.innerHTML = `<iframe src="${settings.mapUrl}" width="100%" height="250" style="border:0; border-radius:8px;" allowfullscreen="" loading="lazy"></iframe>`;
