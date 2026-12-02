@@ -3427,9 +3427,20 @@ function openProductModal(ma) {
   maInput.style.cursor = isEdit ? 'not-allowed' : '';
   maInput.style.background = isEdit ? '#f9fafb' : '';
 
-  document.getElementById('pf_ten').value = p ? p.ten : '';
+  const tenInput = document.getElementById('pf_ten');
+  tenInput.value = p ? p.ten : '';
+  tenInput.disabled = isEdit;
+  tenInput.readOnly = isEdit;
+  tenInput.style.cursor = isEdit ? 'not-allowed' : '';
+  tenInput.style.background = isEdit ? '#f9fafb' : '';
+  const tenLockHint = document.getElementById('pf_ten_lock_hint');
+  if (tenLockHint) tenLockHint.style.display = isEdit ? 'block' : 'none';
+
   const altNameInput = document.getElementById('pf_display_name');
-  if (altNameInput) altNameInput.value = p ? (p.display_name || '') : '';
+  if (altNameInput) {
+    const savedAlt = p && p.display_name ? String(p.display_name).trim() : '';
+    altNameInput.value = isEdit ? (savedAlt || (p ? p.ten || '' : '')) : '';
+  }
   const costInput = document.getElementById('pf_cost_price');
   if (costInput) costInput.value = p ? Math.round(parseFloat(p.cost_price) || 0) : 0;
   document.getElementById('pf_gia').value = p ? Math.round(parseFloat(p.gia) || 0) : 0;
@@ -3544,7 +3555,7 @@ async function saveProductForm() {
   const trangthai = document.getElementById('pf_trangthai').value.trim();
 
   if (!ma) { showToast('<i class="fa-solid fa-triangle-exclamation"></i> Vui lòng nhập mã sản phẩm', 'error'); return; }
-  if (!ten) { showToast('<i class="fa-solid fa-triangle-exclamation"></i> Vui lòng nhập tên sản phẩm', 'error'); return; }
+  if (!isEdit && !ten) { showToast('<i class="fa-solid fa-triangle-exclamation"></i> Vui lòng nhập tên sản phẩm', 'error'); return; }
   if (!donvi) { showToast('<i class="fa-solid fa-triangle-exclamation"></i> Vui lòng nhập hoặc chọn đơn vị tính', 'error'); return; }
   if (!loai) { showToast('<i class="fa-solid fa-triangle-exclamation"></i> Vui lòng nhập hoặc chọn loại hàng hóa', 'error'); return; }
 
@@ -3560,9 +3571,12 @@ async function saveProductForm() {
   try {
     const formData = new FormData();
     formData.append('ma', ma);
-    formData.append('ten', ten);
+    if (!isEdit) {
+      formData.append('ten', ten);
+    }
     if (display_name !== null) {
-      formData.append('display_name', display_name);
+      const normalizedAlt = (isEdit && display_name === ten) ? '' : display_name;
+      formData.append('display_name', normalizedAlt);
     }
     // Chỉ gửi cost_price khi input thực sự tồn tại và có giá trị (tránh ghi đè Giá vốn về 0 khi sửa Giá bán)
     if (cost_price !== null && cost_price !== '') {

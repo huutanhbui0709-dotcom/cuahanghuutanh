@@ -2184,7 +2184,10 @@ app.put('/api/admin/products/update', requireAdmin, upload.single('image'), asyn
   if (!product) return res.status(404).json({ ok: false, message: 'Không tìm thấy sản phẩm.' });
 
   const { ten, display_name, gia, cost_price, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
-  if (ten !== undefined) product.ten = String(ten).trim();
+  // Khóa không cho chỉnh sửa Tên gốc nhập kho khi cập nhật sản phẩm (chỉ giữ tên gốc ban đầu)
+  if (!product.ten && ten !== undefined && String(ten).trim()) {
+    product.ten = String(ten).trim();
+  }
   if (display_name !== undefined) product.display_name = String(display_name || '').trim();
   if (gia !== undefined && gia !== null && String(gia).trim() !== '') {
     product.gia = Math.round(parseFloat(gia)) || 0;
@@ -2276,7 +2279,10 @@ app.put('/api/admin/products/:ma?', requireAdmin, upload.single('image'), async 
   if (!product) return res.status(404).json({ ok: false, message: 'Không tìm thấy sản phẩm.' });
 
   const { ten, display_name, gia, cost_price, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
-  if (ten !== undefined) product.ten = String(ten).trim();
+  // Khóa không cho chỉnh sửa Tên gốc nhập kho khi cập nhật sản phẩm (chỉ giữ tên gốc ban đầu)
+  if (!product.ten && ten !== undefined && String(ten).trim()) {
+    product.ten = String(ten).trim();
+  }
   if (display_name !== undefined) product.display_name = String(display_name || '').trim();
   if (gia !== undefined && gia !== null && String(gia).trim() !== '') {
     product.gia = Math.round(parseFloat(gia)) || 0;

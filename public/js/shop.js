@@ -1896,12 +1896,12 @@ function renderComboSection(mainProduct) {
           <span class="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-950/80 text-amber-600 dark:text-amber-400 flex items-center justify-center text-xs shadow-xs">
             <i class="fa-solid fa-layer-group"></i>
           </span>
-          <h3 class="text-sm font-black text-slate-900 dark:text-white tracking-tight">
+          <h3 class="text-sm sm:text-[15px] font-extrabold text-slate-900 dark:text-white tracking-tight">
             Thường được mua cùng (Combo Gợi Ý)
           </h3>
         </div>
-        <span class="text-[11px] font-bold text-amber-800 dark:text-amber-300 bg-amber-100/70 dark:bg-amber-950/50 px-2.5 py-0.5 rounded-full border border-amber-200 dark:border-amber-800 flex items-center gap-1">
-          <i class="fa-solid fa-wand-magic-sparkles text-[10px]"></i> Tiết kiệm thời gian & thi công đồng bộ
+        <span class="text-[11px] sm:text-xs font-bold text-amber-800 dark:text-amber-300 bg-amber-100/70 dark:bg-amber-950/50 px-2.5 py-1 rounded-full border border-amber-200 dark:border-amber-800 flex items-center gap-1.5">
+          <i class="fa-solid fa-wand-magic-sparkles text-[11px]"></i> Tiết kiệm thời gian & thi công đồng bộ
         </span>
       </div>
 
@@ -1927,15 +1927,15 @@ function renderComboSection(mainProduct) {
               </div>
 
               <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 mb-0.5">
-                  <span class="text-[9px] uppercase font-extrabold px-1.5 py-0.5 rounded ${item.isMain ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/90 dark:text-amber-300 dark:border dark:border-amber-700/60' : (item.isCustomUpsell ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300 dark:border dark:border-emerald-700/60' : 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300 dark:border dark:border-blue-700/60')}">
+                <div class="flex items-center gap-1.5 mb-1">
+                  <span class="text-[10px] sm:text-[11px] uppercase font-extrabold px-1.5 py-0.5 rounded ${item.isMain ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/90 dark:text-amber-300 dark:border dark:border-amber-700/60' : (item.isCustomUpsell ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300 dark:border dark:border-emerald-700/60' : 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300 dark:border dark:border-blue-700/60')}">
                     ${item.isMain ? 'Sản phẩm này' : (item.isCustomUpsell ? 'Khuyên dùng' : 'Gợi ý kèm')}
                   </span>
                 </div>
-                <div class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate block" title="${escapeHtml(getProductDisplayName(item.product))}">
+                <div class="text-[13px] font-bold text-slate-800 dark:text-slate-100 truncate block leading-snug" title="${escapeHtml(getProductDisplayName(item.product))}">
                   ${escapeHtml(getProductDisplayName(item.product))}
                 </div>
-                <div class="text-xs font-black text-slate-900 dark:text-amber-400 font-mono mt-0.5">
+                <div class="text-[13px] font-extrabold text-slate-900 dark:text-amber-400 mt-0.5">
                   ${formatPrice(item.product.gia)}
                 </div>
               </div>
@@ -1945,19 +1945,19 @@ function renderComboSection(mainProduct) {
 
         <!-- Combo Summary Footer Bar -->
         <div class="combo-footer-bar mt-3.5 pt-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5 text-xs">
-            <div class="flex items-center gap-1 text-slate-600 dark:text-slate-300">
+          <div class="flex items-center gap-2.5 text-xs sm:text-[13px]">
+            <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
               <i class="fa-solid fa-circle-check text-emerald-500 text-xs"></i>
               <span>Đã chọn: <strong class="text-slate-900 dark:text-white font-extrabold" id="comboSelectedCount">${selectedCount} sản phẩm</strong></span>
             </div>
             <span class="text-slate-300 dark:text-slate-700">|</span>
             <div class="flex items-baseline gap-1.5">
-              <span class="text-slate-400">Tổng combo:</span>
-              <span class="text-base font-black text-slate-900 dark:text-amber-400 font-mono" id="comboTotalPrice">${formatPrice(totalComboPrice)}</span>
+              <span class="text-slate-500 dark:text-slate-400">Tổng combo:</span>
+              <span class="text-base sm:text-lg font-black text-slate-900 dark:text-amber-400" id="comboTotalPrice">${formatPrice(totalComboPrice)}</span>
             </div>
           </div>
 
-          <button type="button" onclick="addComboToCart()" class="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-amber-400 dark:text-slate-950 font-extrabold text-xs rounded-xl shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95">
+          <button type="button" onclick="addComboToCart()" class="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-amber-400 dark:text-slate-950 font-extrabold text-[13px] rounded-xl shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95">
             <i class="fa-solid fa-cart-arrow-down text-sm"></i>
             <span>Thêm cả combo vào giỏ</span>
           </button>
@@ -2037,8 +2037,8 @@ function showProductDetails(ma) {
         <div class="relative w-full h-44 xs:h-52 sm:h-64 md:h-full md:aspect-square bg-gradient-to-b from-slate-50 to-slate-150/70 dark:from-slate-800/90 dark:to-slate-850 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center p-3 sm:p-5 overflow-hidden group shadow-inner">
           <!-- Huy hiệu chính hãng góc trái -->
           <div class="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 z-10">
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide shadow-sm">
-              <i class="fa-solid fa-certificate text-[9px]"></i> Chính hãng
+            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wide shadow-sm">
+              <i class="fa-solid fa-certificate text-[10px]"></i> Chính hãng
             </span>
           </div>
 
@@ -2063,61 +2063,61 @@ function showProductDetails(ma) {
       <div class="md:col-span-7 flex flex-col justify-between">
         <div class="space-y-2.5 sm:space-y-3.5">
           <!-- Category, SKU & Status (pr-12 avoids collision with modal close button) -->
-          <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap pr-10 sm:pr-14">
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold tracking-wide uppercase bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700">
+          <div class="flex items-center gap-2 flex-wrap pr-10 sm:pr-14">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-bold tracking-wide uppercase bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700">
               <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
               ${escapeHtml(p.loai || 'Hàng hóa')}
             </span>
 
-            <span class="text-[10px] sm:text-[11px] font-mono font-semibold text-slate-400 dark:text-slate-500 bg-slate-50 dark:bg-slate-800/70 px-1.5 py-0.5 rounded-md border border-slate-200/60 dark:border-slate-700">
+            <span class="text-[11px] sm:text-xs font-mono font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/70 px-2 py-0.5 rounded-md border border-slate-200/60 dark:border-slate-700">
               #${escapeHtml(p.ma)}
             </span>
 
-            <span class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200/80 dark:border-emerald-800/80">
+            <span class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-200/80 dark:border-emerald-800/80">
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
               ${(p.trangthai && (p.trangthai.toLowerCase().includes('hết') || p.trangthai.toLowerCase().includes('ngừng'))) ? 'Tạm hết hàng' : 'Còn hàng'}
             </span>
           </div>
 
           <!-- Product Name -->
-          <h2 class="text-base xs:text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-snug tracking-tight">
+          <h2 class="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-snug tracking-tight">
             ${escapeHtml(getProductDisplayName(p))}
           </h2>
 
           <!-- Price & Unit Box -->
-          <div class="p-2.5 sm:p-4 rounded-2xl bg-amber-50/40 dark:bg-slate-800/70 border border-amber-200/60 dark:border-slate-700 flex items-center justify-between">
+          <div class="p-3 sm:p-4 rounded-2xl bg-amber-50/50 dark:bg-slate-800/70 border border-amber-200/70 dark:border-slate-700 flex items-center justify-between gap-3">
             <div>
-              <span class="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block mb-0.5">Đơn giá niêm yết</span>
-              <div class="flex items-baseline gap-1.5 sm:gap-2">
-                <span class="text-xl xs:text-2xl sm:text-3xl font-black text-amber-600 dark:text-amber-400 font-mono tracking-tight">${formatPrice(p.gia)}</span>
-                ${p.donvi ? `<span class="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-700 px-1.5 py-0.5 rounded-md border border-slate-200/70 dark:border-slate-600">/ ${escapeHtml(p.donvi)}</span>` : ''}
+              <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 block mb-1">Đơn giá niêm yết</span>
+              <div class="flex items-baseline gap-2">
+                <span class="text-2xl sm:text-3xl font-black text-amber-600 dark:text-amber-400 tracking-tight leading-none">${formatPrice(p.gia)}</span>
+                ${p.donvi ? `<span class="text-xs font-bold text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-700 px-2 py-0.5 rounded-md border border-slate-200/70 dark:border-slate-600">/ ${escapeHtml(p.donvi)}</span>` : ''}
               </div>
             </div>
-            <div class="text-right pl-3 border-l border-amber-200/50 dark:border-slate-700">
-              <span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">Giá đại lý / thợ</span>
-              <span class="text-[11px] sm:text-xs font-extrabold text-slate-700 dark:text-slate-300">Chiết khấu tốt</span>
+            <div class="text-right pl-3 border-l border-amber-200/60 dark:border-slate-700">
+              <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 block mb-1">Giá đại lý / thợ</span>
+              <span class="text-xs sm:text-[13px] font-extrabold text-slate-800 dark:text-slate-200">Chiết khấu tốt</span>
             </div>
           </div>
 
-          <!-- Single Row Trust Bar: 1 hàng ngang tinh gọn, không bao giờ bị cắt cụt chữ trên Mobile -->
-          <div class="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 text-[10px] xs:text-[11px]">
-            <div class="flex items-center justify-center gap-1 py-1 px-1 bg-white dark:bg-slate-750 rounded-lg shadow-2xs text-slate-700 dark:text-slate-200 font-bold">
+          <!-- Single Row Trust Bar -->
+          <div class="grid grid-cols-3 gap-1.5 p-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 text-[11px] sm:text-xs">
+            <div class="flex items-center justify-center gap-1.5 py-1.5 px-1.5 bg-white dark:bg-slate-800 rounded-lg shadow-2xs text-slate-700 dark:text-slate-200 font-bold">
               <i class="fa-solid fa-truck-fast text-amber-500 text-xs flex-shrink-0"></i>
               <span class="whitespace-nowrap">Giao 2h</span>
             </div>
-            <div class="flex items-center justify-center gap-1 py-1 px-1 bg-white dark:bg-slate-750 rounded-lg shadow-2xs text-slate-700 dark:text-slate-200 font-bold">
+            <div class="flex items-center justify-center gap-1.5 py-1.5 px-1.5 bg-white dark:bg-slate-800 rounded-lg shadow-2xs text-slate-700 dark:text-slate-200 font-bold">
               <i class="fa-solid fa-rotate-left text-amber-500 text-xs flex-shrink-0"></i>
               <span class="whitespace-nowrap">Đổi 7 ngày</span>
             </div>
-            <div class="flex items-center justify-center gap-1 py-1 px-1 bg-white dark:bg-slate-750 rounded-lg shadow-2xs text-slate-700 dark:text-slate-200 font-bold">
-              <i class="fa-solid fa-shield-check text-amber-500 text-xs flex-shrink-0"></i>
+            <div class="flex items-center justify-center gap-1.5 py-1.5 px-1.5 bg-white dark:bg-slate-800 rounded-lg shadow-2xs text-slate-700 dark:text-slate-200 font-bold">
+              <i class="fa-solid fa-shield-halved text-amber-500 text-xs flex-shrink-0"></i>
               <span class="whitespace-nowrap">Chính hãng</span>
             </div>
           </div>
         </div>
 
-        <!-- Mua lẻ: Số lượng & Nút Thêm vào giỏ (CÙNG 1 HÀNG TRÊN CẢ MOBILE LẪN DESKTOP) -->
-        <div class="mt-3 pt-3 border-t border-slate-150 dark:border-slate-800 flex items-center gap-2 sm:gap-3">
+        <!-- Mua lẻ: Số lượng & Nút Thêm vào giỏ -->
+        <div class="mt-3.5 pt-3.5 border-t border-slate-150 dark:border-slate-800 flex items-center gap-2.5 sm:gap-3">
           <!-- Stepper compact -->
           <div class="flex items-center justify-between bg-slate-100 dark:bg-slate-800 rounded-xl p-1 border border-slate-200 dark:border-slate-700 w-24 xs:w-28 sm:w-36 h-11 shadow-inner flex-shrink-0">
             <button onclick="changeDetailQty(-1)" class="w-7 h-7 xs:w-8 xs:h-8 rounded-lg bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 shadow-xs flex items-center justify-center font-bold hover:bg-slate-50 dark:hover:bg-slate-650 active:scale-95 transition" title="Giảm số lượng">
@@ -2130,12 +2130,12 @@ function showProductDetails(ma) {
           </div>
 
           <!-- Nút Thêm vào giỏ -->
-          <button onclick="addDetailProductToCart('${p.ma.replace(/'/g, "\\'")}')" class="flex-1 h-11 px-3 sm:px-5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 active:scale-[0.98] text-slate-950 font-extrabold rounded-xl shadow-md shadow-amber-500/20 transition-all flex items-center justify-between group cursor-pointer text-xs sm:text-sm">
-            <span class="flex items-center gap-1.5">
+          <button onclick="addDetailProductToCart('${p.ma.replace(/'/g, "\\'")}')" class="flex-1 h-11 px-3.5 sm:px-5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 active:scale-[0.98] text-slate-950 font-extrabold rounded-xl shadow-md shadow-amber-500/20 transition-all flex items-center justify-between group cursor-pointer text-[13px] sm:text-sm">
+            <span class="flex items-center gap-2">
               <i class="fa-solid fa-bag-shopping text-sm group-hover:scale-110 transition-transform"></i>
               <span class="whitespace-nowrap">Thêm vào giỏ</span>
             </span>
-            <span id="detailAddToCartText" class="font-black font-mono border-l border-amber-700/25 pl-2 sm:pl-3 whitespace-nowrap">${formatPrice(p.gia)}</span>
+            <span id="detailAddToCartText" class="font-extrabold border-l border-amber-700/25 pl-2.5 sm:pl-3 whitespace-nowrap">${formatPrice(p.gia)}</span>
           </button>
         </div>
       </div>
