@@ -1044,6 +1044,7 @@ app.get('/api/orders/:id', async (req, res) => {
     const p = products.find(prod => prod.ma === item.ma);
     return {
       ...item,
+      display_name: (p && p.display_name && String(p.display_name).trim()) ? String(p.display_name).trim() : (item.display_name || ''),
       image: p ? (p.image || '/img/placeholder.png') : '/img/placeholder.png'
     };
   });
@@ -2111,7 +2112,7 @@ app.post('/api/admin/products', requireAdmin, upload.single('image'), async (req
     return res.status(409).json({ ok: false, message: 'Mã sản phẩm đã tồn tại.' });
   }
 
-  const { enableUpsell, upsellCriteria, upsellProducts, cost_price } = req.body || {};
+  const { enableUpsell, upsellCriteria, upsellProducts, cost_price, display_name } = req.body || {};
   let parsedUpsellProducts = [];
   if (upsellProducts) {
     try {
@@ -2126,6 +2127,7 @@ app.post('/api/admin/products', requireAdmin, upload.single('image'), async (req
     stt: productsList.length + 1,
     ma: cleanMa,
     ten: cleanTen,
+    display_name: String(display_name || '').trim(),
     gia: parseInt(gia, 10) || 0,
     cost_price: parseInt(cost_price, 10) || 0,
     donvi: String(donvi || '').trim(),
@@ -2181,8 +2183,9 @@ app.put('/api/admin/products/update', requireAdmin, upload.single('image'), asyn
   const product = productsList.find((p) => p.ma === maParam);
   if (!product) return res.status(404).json({ ok: false, message: 'Không tìm thấy sản phẩm.' });
 
-  const { ten, gia, cost_price, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
+  const { ten, display_name, gia, cost_price, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
   if (ten !== undefined) product.ten = String(ten).trim();
+  if (display_name !== undefined) product.display_name = String(display_name || '').trim();
   if (gia !== undefined && gia !== null && String(gia).trim() !== '') {
     product.gia = Math.round(parseFloat(gia)) || 0;
   }
@@ -2272,8 +2275,9 @@ app.put('/api/admin/products/:ma?', requireAdmin, upload.single('image'), async 
   const product = productsList.find((p) => p.ma === maParam);
   if (!product) return res.status(404).json({ ok: false, message: 'Không tìm thấy sản phẩm.' });
 
-  const { ten, gia, cost_price, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
+  const { ten, display_name, gia, cost_price, donvi, loai, trangthai, enableUpsell, upsellCriteria, upsellProducts, removeImage } = req.body || {};
   if (ten !== undefined) product.ten = String(ten).trim();
+  if (display_name !== undefined) product.display_name = String(display_name || '').trim();
   if (gia !== undefined && gia !== null && String(gia).trim() !== '') {
     product.gia = Math.round(parseFloat(gia)) || 0;
   }
@@ -2439,6 +2443,9 @@ app.post('/api/admin/products/import', requireAdmin, async (req, res) => {
     if (existing) {
       // Cập nhật thông tin sản phẩm đã tồn tại (giá từ file import/hóa đơn là Giá vốn, Giá bán mặc định giữ nguyên hoặc = 0)
       existing.ten = ten;
+      if (row.display_name !== undefined) {
+        existing.display_name = String(row.display_name || '').trim();
+      }
       if (row.cost_price !== undefined) {
         existing.cost_price = parseInt(row.cost_price, 10) || 0;
       }
@@ -2458,6 +2465,7 @@ app.post('/api/admin/products/import', requireAdmin, async (req, res) => {
         stt: productsList.length + 1,
         ma,
         ten,
+        display_name: row.display_name !== undefined ? String(row.display_name || '').trim() : '',
         gia: row.gia !== undefined ? (parseInt(row.gia, 10) || 0) : 0,
         cost_price: row.cost_price !== undefined ? (parseInt(row.cost_price, 10) || 0) : 0,
         donvi: String(row.donvi || '').trim(),

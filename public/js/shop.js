@@ -44,33 +44,47 @@ function matchProductSearch(p, query) {
   const normQ = removeVietnameseTones(rawQ).toLowerCase();
 
   const rawTen = String(p.ten || '').toLowerCase();
+  const rawAlt = String(p.display_name || '').toLowerCase();
   const rawMa = String(p.ma || '').toLowerCase();
   const rawBarcode = String(p.barcode || '').toLowerCase();
 
   // 1. Direct raw match (accented or exact code/barcode)
-  if (rawTen.includes(rawQ) || rawMa.includes(rawQ) || (rawBarcode && rawBarcode.includes(rawQ))) {
+  if (rawTen.includes(rawQ) || (rawAlt && rawAlt.includes(rawQ)) || rawMa.includes(rawQ) || (rawBarcode && rawBarcode.includes(rawQ))) {
     return true;
   }
 
   const normTen = removeVietnameseTones(rawTen).toLowerCase();
+  const normAlt = removeVietnameseTones(rawAlt).toLowerCase();
   const normMa = removeVietnameseTones(rawMa).toLowerCase();
   const normBarcode = removeVietnameseTones(rawBarcode).toLowerCase();
 
   // 2. Tone-stripped unaccented substring match
-  if (normTen.includes(normQ) || normMa.includes(normQ) || (normBarcode && normBarcode.includes(normQ))) {
+  if (normTen.includes(normQ) || (normAlt && normAlt.includes(normQ)) || normMa.includes(normQ) || (normBarcode && normBarcode.includes(normQ))) {
     return true;
   }
 
   // 3. Multi-token word match (e.g. "binh 21" or "ong binh minh")
   const tokens = normQ.split(/\s+/).filter(Boolean);
   if (tokens.length > 1) {
-    const combined = `${normMa} ${normTen} ${normBarcode}`;
+    const combined = `${normMa} ${normTen} ${normAlt} ${normBarcode}`;
     if (tokens.every(t => combined.includes(t))) {
       return true;
     }
   }
 
   return false;
+}
+
+function getProductDisplayName(p) {
+  if (!p) return '';
+  const alt = p.display_name !== undefined && p.display_name !== null ? String(p.display_name).trim() : '';
+  return alt || String(p.ten || '').trim();
+}
+
+function getCartItemDisplayName(item) {
+  if (!item) return '';
+  const liveProd = (products || []).find(p => p.ma === item.ma);
+  return getProductDisplayName(liveProd || item);
 }
 
 function formatPrice(p) {
@@ -280,9 +294,10 @@ function renderRightSidebarFeatured() {
 
   container.innerHTML = ranked.map(p => {
     const encodedMa = encodeURIComponent(p.ma);
+    const dispName = getProductDisplayName(p);
     const imgHtml = p.image
-      ? `<img src="${getProductImageUrl(p)}" loading="lazy" decoding="async" alt="${escapeHtml(p.ten)}" class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300" />`
-      : `<span class="text-lg opacity-60">${getIcon(p.ten)}</span>`;
+      ? `<img src="${getProductImageUrl(p)}" loading="lazy" decoding="async" alt="${escapeHtml(dispName)}" class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300" />`
+      : `<span class="text-lg opacity-60">${getIcon(p.ten || dispName)}</span>`;
 
     return `
       <button type="button" onclick="showProductDetails(decodeURIComponent('${encodedMa}'))"
@@ -291,7 +306,7 @@ function renderRightSidebarFeatured() {
           ${imgHtml}
         </div>
         <div class="min-w-0 flex-1">
-          <div class="text-[13px] font-bold text-slate-800 dark:text-slate-100 line-clamp-2 leading-snug group-hover:text-amber-600 dark:group-hover:text-amber-400 transition" title="${escapeHtml(p.ten)}">${escapeHtml(p.ten)}</div>
+          <div class="text-[13px] font-bold text-slate-800 dark:text-slate-100 line-clamp-2 leading-snug group-hover:text-amber-600 dark:group-hover:text-amber-400 transition" title="${escapeHtml(dispName)}">${escapeHtml(dispName)}</div>
           <div class="flex items-center gap-1.5 mt-1">
             <span class="text-sm font-black text-slate-900 dark:text-amber-400 leading-none">${formatPrice(p.gia)}</span>
             ${p.isBestSeller ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">Hot</span>' : ''}
@@ -459,7 +474,7 @@ function getFilteredProducts() {
     const matchType = !currentType || (currentType === 'bestseller' ? p.isBestSeller === true : p.loai === currentType);
     return match && matchType;
   });
-  if (sort === 'name_asc') list.sort((a, b) => a.ten.localeCompare(b.ten, 'vi'));
+  if (sort === 'name_asc') list.sort((a, b) => getProductDisplayName(a).localeCompare(getProductDisplayName(b), 'vi'));
   else if (sort === 'price_asc') list.sort((a, b) => a.gia - b.gia);
   else if (sort === 'price_desc') list.sort((a, b) => b.gia - a.gia);
   else {
@@ -513,7 +528,7 @@ function renderShop() {
       </div>
       <!-- Info -->
       <div class="p-2.5 flex flex-col flex-1">
-        <div class="text-[11px] font-bold text-slate-800 leading-tight line-clamp-2 mb-1.5 min-h-[28px] cursor-pointer" title="${p.ten}" onclick="showProductDetails('${p.ma.replace(/'/g, "\\'")}')">${p.ten}</div>
+        <div class="text-[11px] font-bold text-slate-800 leading-tight line-clamp-2 mb-1.5 min-h-[28px] cursor-pointer" title="${escapeHtml(getProductDisplayName(p))}" onclick="showProductDetails('${p.ma.replace(/'/g, "\\'")}')">${escapeHtml(getProductDisplayName(p))}</div>
         <span class="text-[9px] font-mono text-slate-400 uppercase mb-1.5">${p.ma}</span>
         <div class="mt-auto flex items-end justify-between gap-1.5 pt-2 border-t border-slate-100">
           <div class="flex flex-col">
@@ -543,7 +558,7 @@ function renderShop() {
       </div>
       <div class="p-4 flex flex-col flex-1">
         <span class="font-mono text-[10px] text-slate-400 uppercase mb-1 tracking-wide">${p.ma}</span>
-        <div class="text-[15px] font-bold text-slate-800 leading-tight mb-2 line-clamp-2 min-h-[38px] cursor-pointer hover:text-blue-600 transition" title="${p.ten}" onclick="showProductDetails('${p.ma.replace(/'/g, "\\'")}')">${p.ten}</div>
+        <div class="text-[15px] font-bold text-slate-800 leading-tight mb-2 line-clamp-2 min-h-[38px] cursor-pointer hover:text-blue-600 transition" title="${escapeHtml(getProductDisplayName(p))}" onclick="showProductDetails('${p.ma.replace(/'/g, "\\'")}')">${escapeHtml(getProductDisplayName(p))}</div>
         <div class="mt-auto flex items-end justify-between gap-2 border-t border-slate-100 pt-3">
           <div class="flex items-end gap-1">
             <span class="text-xl font-black text-slate-900 leading-none">${formatPrice(p.gia)}</span>
@@ -740,7 +755,7 @@ function addToCart(ma) {
   else { cart.push({ ...p, qty: 1 }); }
   updateCartBadge();
   saveCart();
-  showToast(`<i class="fa-solid fa-circle-check"></i> Đã thêm "${p.ten.substring(0, 30)}..."`, 'success');
+  showToast(`<i class="fa-solid fa-circle-check"></i> Đã thêm "${escapeHtml(getProductDisplayName(p).substring(0, 30))}..."`, 'success');
 }
 
 function updateCartBadge() {
@@ -822,7 +837,7 @@ function renderCart() {
             <span class="text-[10px] font-mono font-bold text-amber-700 bg-amber-500/10 px-1.5 py-0.5 rounded tracking-wide uppercase">${item.ma}</span>
             ${item.donvi ? `<span class="text-[11px] font-semibold text-slate-400">· ${item.donvi}</span>` : ''}
           </div>
-          <div class="text-xs xxs:text-sm font-bold text-slate-800 leading-snug line-clamp-1" title="${item.ten}">${item.ten}</div>
+          <div class="text-xs xxs:text-sm font-bold text-slate-800 leading-snug line-clamp-1" title="${escapeHtml(getCartItemDisplayName(item))}">${escapeHtml(getCartItemDisplayName(item))}</div>
 
           <!-- Quantity Adjuster & Subtotal -->
           <div class="flex items-center justify-between mt-2">
@@ -909,9 +924,10 @@ async function removeFromCart(ma) {
   const item = cart.find(x => x.ma === ma);
   if (!item) return;
 
+  const dispName = getCartItemDisplayName(item);
   const confirmed = await showDeleteConfirmModal({
     title: 'Xóa sản phẩm khỏi giỏ',
-    target: `${item.ten} (Số lượng: ${item.qty})`,
+    target: `${dispName} (Số lượng: ${item.qty})`,
     desc: 'Bạn có chắc chắn muốn xóa sản phẩm này ra khỏi giỏ hàng?',
     confirmText: 'Xóa món này',
     cancelText: 'Giữ lại',
@@ -923,7 +939,7 @@ async function removeFromCart(ma) {
   updateCartBadge();
   saveCart();
   renderCart();
-  showToast(`<i class="fa-solid fa-trash-can"></i> Đã xóa "${item.ten.substring(0, 25)}..." khỏi giỏ`, 'info');
+  showToast(`<i class="fa-solid fa-trash-can"></i> Đã xóa "${escapeHtml(dispName.substring(0, 25))}..." khỏi giỏ`, 'info');
 }
 
 // ==============================
@@ -946,7 +962,7 @@ function openOrderForm() {
         ${recs.map(item => `
           <div class="flex items-center justify-between bg-white dark:bg-slate-800 p-2 rounded-lg border border-amber-200/70 dark:border-slate-700 text-xs">
             <div class="min-w-0 flex-1 pr-2 truncate">
-              <span class="font-bold text-slate-800 dark:text-slate-200">${item.ten}</span>
+              <span class="font-bold text-slate-800 dark:text-slate-200">${escapeHtml(getProductDisplayName(item))}</span>
               <span class="text-amber-600 dark:text-amber-400 font-black font-mono ml-1">${formatPrice(item.gia)}</span>
             </div>
             <button type="button" onclick="quickAddUpsellInOrder('${item.ma.replace(/'/g, "\\'")}')" class="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[11px] rounded-md shadow-xs transition active:scale-95 cursor-pointer">
@@ -961,7 +977,7 @@ function openOrderForm() {
   confirmItems.innerHTML = `
     ${cart.map(item => `
       <div class="px-3 py-2 xxs:px-4 xxs:py-3 flex justify-between items-start gap-2 xxs:gap-3 text-xs xxs:text-sm font-medium text-slate-700 dark:text-slate-200 border-b border-slate-100 dark:border-slate-800 last:border-b-0">
-        <span class="flex-1">${item.ten} <strong class="text-slate-800 dark:text-white whitespace-nowrap ml-1">× ${item.qty}</strong></span>
+        <span class="flex-1">${escapeHtml(getCartItemDisplayName(item))} <strong class="text-slate-800 dark:text-white whitespace-nowrap ml-1">× ${item.qty}</strong></span>
         <span class="font-bold text-amber-600 dark:text-amber-400 flex-shrink-0 text-right mt-0.5 font-mono">${item.gia ? formatPrice(item.gia * item.qty) : 'Liên hệ'}</span>
       </div>
     `).join('')}
@@ -979,7 +995,7 @@ function quickAddUpsellInOrder(ma) {
   else cart.push({ ...p, qty: 1 });
   updateCartBadge();
   saveCart();
-  showToast(`<i class="fa-solid fa-cart-plus text-amber-500"></i> Đã thêm "${p.ten.substring(0, 25)}..." vào đơn hàng`, 'success');
+  showToast(`<i class="fa-solid fa-cart-plus text-amber-500"></i> Đã thêm "${escapeHtml(getProductDisplayName(p).substring(0, 25))}..." vào đơn hàng`, 'success');
   openOrderForm();
 }
 
@@ -1819,7 +1835,7 @@ function renderCartUpsellSection() {
               ${item.image ? `<img src="${getProductImageUrl(item)}" class="w-full h-full object-contain" />` : `<span class="text-base">${getIcon(item.ten)}</span>`}
             </div>
             <div class="min-w-0 flex-1">
-              <div class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate" title="${item.ten}">${item.ten}</div>
+              <div class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate" title="${escapeHtml(getProductDisplayName(item))}">${escapeHtml(getProductDisplayName(item))}</div>
               <div class="text-[10px] text-slate-400 font-mono">${item.ma} · <span class="font-bold text-slate-900 dark:text-white font-mono text-xs">${formatPrice(item.gia)}</span></div>
             </div>
             <button class="btn-quick-add" onclick="quickAddUpsellToCart('${item.ma.replace(/'/g, "\\'")}', this)" title="Thêm ngay vào giỏ">
@@ -1853,7 +1869,7 @@ function quickAddUpsellToCart(ma, btnEl) {
     renderCart();
   }
 
-  showToast(`<i class="fa-solid fa-cart-plus text-amber-500"></i> Đã thêm "${p.ten.substring(0, 25)}..." vào giỏ`, 'success');
+  showToast(`<i class="fa-solid fa-cart-plus text-amber-500"></i> Đã thêm "${escapeHtml(getProductDisplayName(p).substring(0, 25))}..." vào giỏ`, 'success');
 }
 
 // Combo (Frequently Bought Together) in Product Details Modal
@@ -1916,8 +1932,8 @@ function renderComboSection(mainProduct) {
                     ${item.isMain ? 'Sản phẩm này' : (item.isCustomUpsell ? 'Khuyên dùng' : 'Gợi ý kèm')}
                   </span>
                 </div>
-                <div class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate block" title="${escapeHtml(item.product.ten)}">
-                  ${escapeHtml(item.product.ten)}
+                <div class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate block" title="${escapeHtml(getProductDisplayName(item.product))}">
+                  ${escapeHtml(getProductDisplayName(item.product))}
                 </div>
                 <div class="text-xs font-black text-slate-900 dark:text-amber-400 font-mono mt-0.5">
                   ${formatPrice(item.product.gia)}
@@ -2031,7 +2047,7 @@ function showProductDetails(ma) {
             <button onclick="openFullScreenImage('${getProductImageUrl(p)}')" class="absolute bottom-2.5 right-2.5 sm:bottom-3 sm:right-3 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/90 dark:bg-slate-700/90 text-slate-600 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400 border border-slate-200/80 dark:border-slate-600 shadow-sm flex items-center justify-center transition-all opacity-90 sm:opacity-0 sm:group-hover:opacity-100 z-10 active:scale-90" title="Phóng to ảnh">
               <i class="fa-solid fa-up-right-and-down-left-from-center text-[10px] sm:text-xs"></i>
             </button>
-            <img src="${getProductImageUrl(p)}" alt="${escapeHtml(p.ten)}" class="max-w-full max-h-full object-contain drop-shadow-sm transition-transform duration-300 group-hover:scale-105 cursor-zoom-in" onclick="openFullScreenImage('${getProductImageUrl(p)}')" />
+            <img src="${getProductImageUrl(p)}" alt="${escapeHtml(getProductDisplayName(p))}" class="max-w-full max-h-full object-contain drop-shadow-sm transition-transform duration-300 group-hover:scale-105 cursor-zoom-in" onclick="openFullScreenImage('${getProductImageUrl(p)}')" />
           ` : `
             <div class="flex flex-col items-center justify-center text-center p-4">
               <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white dark:bg-slate-800 flex items-center justify-center text-slate-400 mb-2 border border-slate-200/60 dark:border-slate-700 shadow-xs">
@@ -2065,7 +2081,7 @@ function showProductDetails(ma) {
 
           <!-- Product Name -->
           <h2 class="text-base xs:text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-snug tracking-tight">
-            ${escapeHtml(p.ten)}
+            ${escapeHtml(getProductDisplayName(p))}
           </h2>
 
           <!-- Price & Unit Box -->
@@ -2557,21 +2573,27 @@ async function performOrderLookup() {
     if (order.status === 'Đã huỷ') statusClass = 'bg-red-100 text-red-800 dark:bg-red-950/80 dark:text-red-300 dark:border dark:border-red-700/60';
 
     // HTML danh sách sản phẩm kèm ảnh
-    const itemsHtml = order.items.map(item => `
+    const itemsHtml = order.items.map(item => {
+      const liveProd = (products || []).find(p => p.ma === item.ma);
+      const displayName = (item.display_name && String(item.display_name).trim())
+        || (liveProd ? getProductDisplayName(liveProd) : '')
+        || item.ten
+        || item.ma;
+      return `
       <div class="flex gap-3 py-3 border-b border-slate-200/80 dark:border-slate-800/80 last:border-0 items-start">
         <div class="w-14 h-14 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl flex items-center justify-center overflow-hidden flex-shrink-0 p-1 shadow-2xs">
-          <img src="${item.image}" alt="${item.ten}" class="w-full h-full object-contain" onerror="this.src='/img/placeholder.png'">
+          <img src="${item.image}" alt="${escapeHtml(displayName)}" class="w-full h-full object-contain" onerror="this.src='/img/placeholder.png'">
         </div>
         <div class="flex-1 min-w-0">
-          <h5 class="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">${item.ten}</h5>
+          <h5 class="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(displayName)}</h5>
           <span class="text-[11px] font-mono text-slate-400 dark:text-slate-400 block mt-0.5">${item.ma}</span>
           <div class="flex items-center justify-between mt-1.5">
             <span class="text-xs text-slate-600 dark:text-slate-300 font-semibold bg-slate-200/70 dark:bg-slate-800 px-2 py-0.5 rounded-md">${item.qty} ${item.donvi}</span>
             <span class="text-xs sm:text-sm font-extrabold text-blue-600 dark:text-amber-400 font-mono">${formatPrice(item.gia)}</span>
           </div>
         </div>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
 
     const isFreeShipping = Boolean(order.freeShipping || order.isFreeShipping || Number(order.total) >= 300000);
 

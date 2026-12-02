@@ -40,27 +40,29 @@ function matchProductSearch(p, query) {
   const normQ = removeVietnameseTones(rawQ).toLowerCase();
 
   const rawTen = String(p.ten || '').toLowerCase();
+  const rawAlt = String(p.display_name || '').toLowerCase();
   const rawMa = String(p.ma || '').toLowerCase();
   const rawBarcode = String(p.barcode || '').toLowerCase();
 
   // 1. Direct raw match (accented or exact code/barcode)
-  if (rawTen.includes(rawQ) || rawMa.includes(rawQ) || (rawBarcode && rawBarcode.includes(rawQ))) {
+  if (rawTen.includes(rawQ) || (rawAlt && rawAlt.includes(rawQ)) || rawMa.includes(rawQ) || (rawBarcode && rawBarcode.includes(rawQ))) {
     return true;
   }
 
   const normTen = removeVietnameseTones(rawTen).toLowerCase();
+  const normAlt = removeVietnameseTones(rawAlt).toLowerCase();
   const normMa = removeVietnameseTones(rawMa).toLowerCase();
   const normBarcode = removeVietnameseTones(rawBarcode).toLowerCase();
 
   // 2. Tone-stripped unaccented substring match
-  if (normTen.includes(normQ) || normMa.includes(normQ) || (normBarcode && normBarcode.includes(normQ))) {
+  if (normTen.includes(normQ) || (normAlt && normAlt.includes(normQ)) || normMa.includes(normQ) || (normBarcode && normBarcode.includes(normQ))) {
     return true;
   }
 
   // 3. Multi-token word match (e.g. "binh 21" or "ong binh minh")
   const tokens = normQ.split(/\s+/).filter(Boolean);
   if (tokens.length > 1) {
-    const combined = `${normMa} ${normTen} ${normBarcode}`;
+    const combined = `${normMa} ${normTen} ${normAlt} ${normBarcode}`;
     if (tokens.every(t => combined.includes(t))) {
       return true;
     }
@@ -3070,13 +3072,13 @@ function renderAdminTable() {
   document.getElementById('adminProductCount').textContent = total;
   document.getElementById('adminTable').innerHTML = `
     <table>
-      <thead><tr><th>#</th><th>Ảnh</th><th>Mã SP</th><th>Tên sản phẩm</th><th>Giá vốn</th><th>Giá bán</th><th>ĐVT</th><th>Loại</th><th>Trạng thái</th><th>BÁN CHẠY</th><th style="text-align:center">Thao tác</th></tr></thead>
+      <thead><tr><th>#</th><th>Ảnh</th><th>Mã SP</th><th>Tên sản phẩm (Gốc)</th><th>Tên thay thế</th><th>Giá vốn</th><th>Giá bán</th><th>ĐVT</th><th>Loại</th><th>Trạng thái</th><th>BÁN CHẠY</th><th style="text-align:center">Thao tác</th></tr></thead>
       <tbody>${paged.map((p, i) => `
         <tr>
           <td>${(adminPage - 1) * ITEMS_PER_PAGE + i + 1}</td>
           <td>${p.image ? `<img src="${getProductImageUrl(p)}" style="width:40px;height:40px;object-fit:cover;border-radius:4px" />` : '<i class="fa-solid fa-box"></i>'}</td>
           <td><code style="font-size:.78rem;background:var(--bg);padding:2px 6px;border-radius:4px">${p.ma}</code></td>
-          <td style="max-width:300px;line-height:1.3">
+          <td style="max-width:260px;line-height:1.3">
             <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600" title="${p.ten.replace(/"/g, '&quot;')}">${p.ten}</div>
             ${p.enableUpsell !== false ? `
               <div style="margin-top:3px;display:flex;align-items:center;gap:4px;flex-wrap:wrap">
@@ -3087,6 +3089,11 @@ function renderAdminTable() {
                 </span>
               </div>
             ` : ''}
+          </td>
+          <td style="max-width:220px;line-height:1.3">
+            ${(p.display_name && String(p.display_name).trim())
+              ? `<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--primary)" title="${String(p.display_name).replace(/"/g, '&quot;')}">${escapeHtml(String(p.display_name).trim())}</div>`
+              : '<span style="color:var(--muted);font-style:italic;font-size:.78rem">Theo tên gốc</span>'}
           </td>
           <td style="font-weight:600;color:#b45309;white-space:nowrap">${(parseFloat(p.cost_price) || 0) > 0 ? Math.round(parseFloat(p.cost_price)).toLocaleString('vi-VN') + '₫' : '<span style="color:var(--muted);font-weight:400">0₫</span>'}</td>
           <td style="font-weight:700;color:var(--primary);white-space:nowrap">${formatPrice(p.gia || 0)}</td>
@@ -3421,6 +3428,8 @@ function openProductModal(ma) {
   maInput.style.background = isEdit ? '#f9fafb' : '';
 
   document.getElementById('pf_ten').value = p ? p.ten : '';
+  const altNameInput = document.getElementById('pf_display_name');
+  if (altNameInput) altNameInput.value = p ? (p.display_name || '') : '';
   const costInput = document.getElementById('pf_cost_price');
   if (costInput) costInput.value = p ? Math.round(parseFloat(p.cost_price) || 0) : 0;
   document.getElementById('pf_gia').value = p ? Math.round(parseFloat(p.gia) || 0) : 0;
@@ -3525,6 +3534,8 @@ async function saveProductForm() {
   const isEdit = !!originalMa;
   const ma = document.getElementById('pf_ma').value.trim();
   const ten = document.getElementById('pf_ten').value.trim();
+  const altNameEl = document.getElementById('pf_display_name');
+  const display_name = altNameEl ? altNameEl.value.trim() : null;
   const costEl = document.getElementById('pf_cost_price');
   const cost_price = costEl ? String(costEl.value).trim() : null;
   const gia = document.getElementById('pf_gia').value || 0;
@@ -3550,6 +3561,9 @@ async function saveProductForm() {
     const formData = new FormData();
     formData.append('ma', ma);
     formData.append('ten', ten);
+    if (display_name !== null) {
+      formData.append('display_name', display_name);
+    }
     // Chỉ gửi cost_price khi input thực sự tồn tại và có giá trị (tránh ghi đè Giá vốn về 0 khi sửa Giá bán)
     if (cost_price !== null && cost_price !== '') {
       formData.append('cost_price', cost_price);
@@ -4514,18 +4528,26 @@ async function printOrderInvoice(id) {
         </tr>
       </thead>
       <tbody>
-        ${(o.items || []).map((item, idx) => `
+        ${(o.items || []).map((item, idx) => {
+          const code = String(item.ma || item.sku || item.productId || '').trim();
+          const liveProd = (products || []).find(p => String(p.ma || '').trim().toLowerCase() === code.toLowerCase());
+          const printName = (liveProd && liveProd.display_name && String(liveProd.display_name).trim())
+            || (item.display_name && String(item.display_name).trim())
+            || item.ten
+            || item.name
+            || '';
+          return `
           <tr>
             <td class="text-center">${idx + 1}</td>
-            <td style="font-weight:600;white-space:nowrap">${item.ma || '—'}</td>
-            <td>${item.ten || ''}</td>
-            <td class="text-center" style="white-space:nowrap">${item.donvi || 'Cái'}</td>
+            <td style="font-weight:600;white-space:nowrap">${escapeHtml(code || '—')}</td>
+            <td>${escapeHtml(printName)}</td>
+            <td class="text-center" style="white-space:nowrap">${escapeHtml(item.donvi || 'Cái')}</td>
             <td class="text-right" style="white-space:nowrap">${item.gia ? item.gia.toLocaleString('vi-VN') + '₫' : 'Liên hệ'}</td>
             <td class="text-center" style="font-weight:700;white-space:nowrap">${item.qty}</td>
             <td class="text-right" style="font-weight:700;white-space:nowrap">${item.gia ? (item.gia * item.qty).toLocaleString('vi-VN') + '₫' : '—'}</td>
-            <td style="font-size:11px;color:#64748b">${item.note || ''}</td>
-          </tr>
-        `).join('')}
+            <td style="font-size:11px;color:#64748b">${escapeHtml(item.note || '')}</td>
+          </tr>`;
+        }).join('')}
       </tbody>
       <tfoot>
         <tr class="total-row">
@@ -4654,7 +4676,8 @@ function processExcelFile(file) {
         if (maIdx >= 0) {
           headerRow = r;
           colMap.ma = maIdx;
-          colMap.ten = rowNorm.findIndex(c => c.includes('ten hang') || c === 'ten sp' || c === 'ten san pham');
+          colMap.ten = rowNorm.findIndex(c => c.includes('ten hang') || c === 'ten sp' || c === 'ten san pham' || c === 'ten goc');
+          colMap.display_name = rowNorm.findIndex(c => c.includes('ten thay the') || c.includes('ten hien thi'));
           colMap.cost_price = rowNorm.findIndex(c => c.includes('gia von') || c.includes('gia nhap') || c.includes('don gia nhap'));
           colMap.gia = rowNorm.findIndex(c => c.includes('gia ban'));
           colMap.genericPrice = rowNorm.findIndex(c => c === 'gia' || c === 'don gia' || (c.includes('gia') && !c.includes('gia von') && !c.includes('gia ban')));
@@ -4694,6 +4717,10 @@ function processExcelFile(file) {
           loai: colMap.loai >= 0 ? String(row[colMap.loai] || '').trim() : 'Hàng hóa thường',
           trangthai: colMap.trangthai >= 0 ? String(row[colMap.trangthai] || '').trim() : 'Đang theo dõi',
         };
+        if (colMap.display_name >= 0) {
+          const altVal = String(row[colMap.display_name] || '').trim();
+          if (altVal) itemPayload.display_name = altVal;
+        }
 
         if (hasDedicatedCostCol) {
           itemPayload.cost_price = parseExcelPrice(row[colMap.cost_price]);
