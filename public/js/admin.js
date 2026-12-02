@@ -8,6 +8,7 @@ if (window.location.protocol === 'file:') {
 let products = [];
 let orders = [];
 let suppliers = [];
+let productTypes = [];
 let allInventoryReceipts = [];
 let orderReturns = [];
 
@@ -238,6 +239,7 @@ function updateThemeUI(isDark) {
 
 const SEARCH_CLEAR_IDS = [
   'adminSearch',
+  'productTypeSearch',
   'sk_searchInput',
   'inventorySearchFilter',
   'orderSearch',
@@ -405,6 +407,7 @@ async function loadAllData() {
   // 2. Concurrently fetch all datasets in parallel
   await Promise.allSettled([
     loadProducts(),
+    loadProductTypes(),
     loadOrders(),
     loadSuppliers(),
     loadReturns(),
@@ -412,9 +415,10 @@ async function loadAllData() {
   ]);
 
   // 3. Render fully loaded data once
-  populateProductTypeFilter();
+  syncCategorySelectsAndCombo();
   renderDashboard(false);
   renderAdminTable();
+  renderProductTypesTable();
   renderOrdersTable();
 }
 
@@ -2948,15 +2952,70 @@ function _renderDashboardReturns(isLoading = false) {
 // ==============================
 // PRODUCTS TABLE
 // ==============================
+function getMergedProductTypeNames() {
+  const map = new Map();
+  (productTypes || []).forEach(item => {
+    const name = String((item && item.name) || item || '').trim();
+    if (name && !map.has(name.toLowerCase())) map.set(name.toLowerCase(), name);
+  });
+  (products || []).forEach(p => {
+    const name = String((p && p.loai) || '').trim();
+    if (name && !map.has(name.toLowerCase())) map.set(name.toLowerCase(), name);
+  });
+  return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'vi'));
+}
+
+function syncCategorySelectsAndCombo() {
+  const types = getMergedProductTypeNames();
+  COMBO_OPTIONS.loai = types.length > 0 ? types : ['Hàng hóa thường', 'Khác'];
+  populateProductTypeFilter();
+
+  const skCat = document.getElementById('sk_catFilter');
+  if (skCat) {
+    const cur = skCat.value;
+    skCat.innerHTML = '<option value="">Tất cả loại</option>' +
+      types.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+    if (types.includes(cur)) skCat.value = cur;
+  }
+
+  const ocCat = document.getElementById('oc_categoryFilter');
+  if (ocCat) {
+    const cur = ocCat.value;
+    ocCat.innerHTML = '<option value="">Danh mục</option>' +
+      types.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+    if (types.includes(cur)) ocCat.value = cur;
+  }
+
+  const loaiDropdown = document.getElementById('combo_loai_dropdown');
+  if (loaiDropdown && loaiDropdown.style.display === 'block') {
+    renderComboboxList('loai', '');
+  }
+}
+
+async function loadProductTypes() {
+  try {
+    const res = await adminFetch('/api/admin/product-types');
+    if (res.status === 401) return;
+    const data = await res.json();
+    if (data && data.ok && Array.isArray(data.types)) {
+      productTypes = data.types;
+      syncCategorySelectsAndCombo();
+      renderProductTypesTable();
+    }
+  } catch (err) {
+    console.error('Lỗi tải danh sách loại sản phẩm:', err);
+  }
+}
+
 function populateProductTypeFilter() {
   const select = document.getElementById('adminTypeFilter');
   if (!select) return;
   const currentVal = select.value;
 
-  const types = [...new Set(products.map(p => p.loai).filter(Boolean))].sort();
+  const types = getMergedProductTypeNames();
 
   let html = '<option value="">Tất cả loại</option>';
-  html += types.map(t => `<option value="${t}">${t}</option>`).join('');
+  html += types.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
   select.innerHTML = html;
 
   if (types.includes(currentVal)) {
@@ -3068,10 +3127,15 @@ function renderComboboxList(type, filterText = '') {
   if (!listEl) return;
   listEl.innerHTML = '';
   
-  const options = COMBO_OPTIONS[type];
-  const currentValue = document.getElementById(`pf_${type}`).value;
-  
-  const filtered = options.filter(opt => opt.toLowerCase().includes(filterText.toLowerCase()));
+  const options = type === 'loai'
+    ? (getMergedProductTypeNames().length > 0 ? getMergedProductTypeNames() : COMBO_OPTIONS.loai)
+    : COMBO_OPTIONS[type];
+  const currentValue = (document.getElementById(`pf_${type}`)?.value || '').trim();
+  const normalizedFilter = removeVietnameseTones(filterText).trim().toLowerCase();
+
+  const filtered = normalizedFilter
+    ? options.filter(opt => removeVietnameseTones(opt).toLowerCase().includes(normalizedFilter))
+    : options;
   
   if (filtered.length === 0) {
     const emptyEl = document.createElement('div');
@@ -3119,11 +3183,14 @@ function renderComboboxList(type, filterText = '') {
 }
 
 function showComboboxDropdown(type) {
+  if (type === 'loai') {
+    const merged = getMergedProductTypeNames();
+    if (merged.length > 0) COMBO_OPTIONS.loai = merged;
+  }
   const dropdown = document.getElementById(`combo_${type}_dropdown`);
   if (dropdown) {
     dropdown.style.display = 'block';
-    const filterText = document.getElementById(`pf_${type}`).value;
-    renderComboboxList(type, filterText);
+    renderComboboxList(type, '');
   }
   
   // Focus ring styling: focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500
@@ -3160,6 +3227,8 @@ function toggleComboboxDropdown(type, event) {
 }
 
 function filterComboboxOptions(type) {
+  const dropdown = document.getElementById(`combo_${type}_dropdown`);
+  if (dropdown) dropdown.style.display = 'block';
   const filterText = document.getElementById(`pf_${type}`).value;
   renderComboboxList(type, filterText);
 }
@@ -3357,7 +3426,10 @@ function openProductModal(ma) {
   document.getElementById('pf_gia').value = p ? Math.round(parseFloat(p.gia) || 0) : 0;
 
   document.getElementById('pf_donvi').value = p ? (p.donvi || 'Cái') : 'Cái';
-  document.getElementById('pf_loai').value = p ? (p.loai || 'Hàng hóa thường') : 'Hàng hóa thường';
+  syncCategorySelectsAndCombo();
+  document.getElementById('pf_loai').value = p ? (p.loai || 'Hàng hóa thường') : (COMBO_OPTIONS.loai[0] || 'Hàng hóa thường');
+  hideComboboxDropdown('donvi');
+  hideComboboxDropdown('loai');
 
   document.getElementById('pf_trangthai').value = p ? (p.trangthai || 'Đang theo dõi') : 'Đang theo dõi';
 
@@ -3546,9 +3618,10 @@ async function saveProductForm() {
       }
     }
 
-    await loadProducts();
-    populateProductTypeFilter();
+    await Promise.allSettled([loadProducts(), loadProductTypes()]);
+    syncCategorySelectsAndCombo();
     renderAdminTable();
+    renderProductTypesTable();
     renderDashboard();
     if (typeof sk_filterAndRender === 'function') sk_filterAndRender();
     showToast(isEdit ? '<i class="fa-solid fa-circle-check"></i> Đã cập nhật sản phẩm' : '<i class="fa-solid fa-circle-check"></i> Đã thêm sản phẩm', 'success');
@@ -3583,9 +3656,10 @@ async function deleteProduct(ma) {
     }
     const idx = products.findIndex(p => p.ma === ma);
     if (idx !== -1) products.splice(idx, 1);
-    await loadProducts();
-    populateProductTypeFilter();
+    await Promise.allSettled([loadProducts(), loadProductTypes()]);
+    syncCategorySelectsAndCombo();
     renderAdminTable();
+    renderProductTypesTable();
     renderDashboard();
     if (typeof sk_filterAndRender === 'function') sk_filterAndRender();
     showToast('<i class="fa-solid fa-trash"></i> Đã xoá sản phẩm', 'success');
@@ -5022,9 +5096,10 @@ async function pollUpdates() {
 async function handleTopicUpdate(topic) {
   if (topic === 'products') {
     console.log('⚡ Nhận cập nhật sản phẩm...');
-    await loadProducts();
-    populateProductTypeFilter();
+    await Promise.allSettled([loadProducts(), loadProductTypes()]);
+    syncCategorySelectsAndCombo();
     renderAdminTable();
+    renderProductTypesTable();
     renderDashboard();
     if (typeof sk_filterAndRender === 'function') sk_filterAndRender();
   } else if (topic === 'orders') {
@@ -6763,20 +6838,288 @@ function switchToolsTab(tabName, btn) {
 
 function switchProductSubTab(tabName, btn) {
   document.querySelectorAll('.product-sub-tab-btn').forEach(b => {
-    b.classList.remove('btn-primary');
-    b.classList.add('btn-outline');
-    b.style.color = 'black';
+    b.classList.remove('bg-slate-900', 'text-white', 'shadow-xs', 'font-bold');
+    b.classList.add('bg-white', 'hover:bg-slate-50', 'text-slate-600', 'hover:text-slate-900', 'border', 'border-slate-200', 'font-semibold');
   });
-  if (btn) {
-    btn.classList.remove('btn-outline');
-    btn.classList.add('btn-primary');
-    btn.style.color = '';
+  const activeBtn = btn || document.getElementById(`productSubTabBtn-${tabName}`);
+  if (activeBtn) {
+    activeBtn.classList.remove('bg-white', 'hover:bg-slate-50', 'text-slate-600', 'hover:text-slate-900', 'border', 'border-slate-200', 'font-semibold');
+    activeBtn.classList.add('bg-slate-900', 'text-white', 'shadow-xs', 'font-bold');
   }
 
-  ['list', 'import'].forEach(name => {
+  ['list', 'import', 'types'].forEach(name => {
     const el = document.getElementById(`product-sub-tab-${name}`);
     if (el) el.style.display = name === tabName ? 'block' : 'none';
   });
+
+  if (tabName === 'types') {
+    if (!productTypes || productTypes.length === 0) {
+      loadProductTypes();
+    } else {
+      renderProductTypesTable();
+    }
+    syncSearchClearButtons();
+  }
+}
+
+// ==============================
+// QUẢN LÝ LOẠI SẢN PHẨM
+// ==============================
+function renderProductTypesTable() {
+  const tbody = document.getElementById('productTypesTable');
+  const countBadge = document.getElementById('productTypeCount');
+  if (!tbody) return;
+
+  const countMap = {};
+  (products || []).forEach(p => {
+    const key = String((p && p.loai) || '').trim().toLowerCase();
+    if (key) countMap[key] = (countMap[key] || 0) + 1;
+  });
+
+  const baseList = (productTypes && productTypes.length > 0)
+    ? productTypes
+    : getMergedProductTypeNames().map(name => ({ name, note: '' }));
+
+  const qRaw = (document.getElementById('productTypeSearch')?.value || '').trim();
+  const qNorm = removeVietnameseTones(qRaw).toLowerCase();
+
+  const filtered = baseList.filter(t => {
+    if (!qNorm) return true;
+    const nameNorm = removeVietnameseTones(t.name || '').toLowerCase();
+    const noteNorm = removeVietnameseTones(t.note || '').toLowerCase();
+    return nameNorm.includes(qNorm) || noteNorm.includes(qNorm);
+  });
+
+  if (countBadge) {
+    countBadge.textContent = `${filtered.length} loại`;
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="5" class="py-10 text-center text-slate-400 text-sm">
+          <i class="fa-solid fa-tags text-2xl mb-2 block text-slate-300"></i>
+          ${qRaw ? `Không tìm thấy loại sản phẩm phù hợp với "${escapeHtml(qRaw)}"` : 'Chưa có loại sản phẩm nào. Nhấn "Thêm loại sản phẩm" hoặc "Đồng bộ từ SP".'}
+        </td>
+      </tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((t, idx) => {
+    const name = String(t.name || '').trim();
+    const note = String(t.note || '').trim();
+    const prodCount = countMap[name.toLowerCase()] || 0;
+    const encodedName = encodeURIComponent(name);
+
+    return `
+      <tr class="hover:bg-slate-50/80 transition">
+        <td class="text-center text-xs text-slate-400 font-semibold">${idx + 1}</td>
+        <td>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80 font-bold text-xs">
+            <i class="fa-solid fa-tag text-[10px] text-blue-500"></i>
+            ${escapeHtml(name)}
+          </span>
+        </td>
+        <td class="text-center">
+          <button type="button" onclick="filterProductsByType(decodeURIComponent('${encodedName}'))"
+            title="Xem danh sách sản phẩm thuộc loại này"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 font-bold text-xs transition cursor-pointer">
+            <span>${prodCount}</span>
+            <span class="text-[11px] font-medium text-slate-500">SP</span>
+          </button>
+        </td>
+        <td class="text-xs text-slate-500">${note ? escapeHtml(note) : '<span class="text-slate-300 italic">—</span>'}</td>
+        <td class="text-center">
+          <div class="inline-flex items-center gap-1.5">
+            <button type="button" onclick="openProductTypeModal(decodeURIComponent('${encodedName}'))"
+              class="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-300 text-slate-600 hover:text-amber-700 flex items-center justify-center transition cursor-pointer"
+              title="Sửa loại sản phẩm">
+              <i class="fa-solid fa-pen text-xs"></i>
+            </button>
+            <button type="button" onclick="deleteProductType(decodeURIComponent('${encodedName}'))"
+              class="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-slate-600 hover:text-rose-600 flex items-center justify-center transition cursor-pointer"
+              title="Xoá loại sản phẩm">
+              <i class="fa-solid fa-trash-can text-xs"></i>
+            </button>
+          </div>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+function openProductTypeModal(oldName = '', assignToProductModal = false) {
+  const modal = document.getElementById('productTypeModal');
+  if (!modal) return;
+
+  const isEdit = !!oldName;
+  const existing = isEdit
+    ? (productTypes || []).find(t => String(t.name || '').trim().toLowerCase() === String(oldName).trim().toLowerCase())
+    : null;
+
+  document.getElementById('ptModalTitle').textContent = isEdit ? `Sửa loại: ${oldName}` : 'Thêm loại sản phẩm';
+  document.getElementById('ptf_oldName').value = existing ? existing.name : oldName;
+  document.getElementById('ptf_assignToProductModal').value = assignToProductModal ? '1' : '0';
+  document.getElementById('ptf_name').value = existing ? existing.name : '';
+  document.getElementById('ptf_note').value = existing ? (existing.note || '') : '';
+
+  const syncWrap = document.getElementById('ptf_syncProductsWrap');
+  const syncCb = document.getElementById('ptf_syncProducts');
+  if (syncWrap) syncWrap.style.display = isEdit ? 'block' : 'none';
+  if (syncCb) syncCb.checked = true;
+
+  modal.classList.add('open');
+  setTimeout(() => {
+    const nameInput = document.getElementById('ptf_name');
+    if (nameInput) nameInput.focus();
+  }, 60);
+}
+
+async function saveProductTypeForm() {
+  const oldName = document.getElementById('ptf_oldName')?.value.trim() || '';
+  const isEdit = !!oldName;
+  const newName = document.getElementById('ptf_name')?.value.trim() || '';
+  const note = document.getElementById('ptf_note')?.value.trim() || '';
+  const assignToProductModal = document.getElementById('ptf_assignToProductModal')?.value === '1';
+  const updateProducts = document.getElementById('ptf_syncProducts')?.checked !== false;
+
+  if (!newName) {
+    showToast('<i class="fa-solid fa-triangle-exclamation"></i> Vui lòng nhập tên loại sản phẩm', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('btnSaveProductType');
+  const prevHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Đang lưu...';
+  }
+
+  try {
+    const res = await adminFetch('/api/admin/product-types', {
+      method: isEdit ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        isEdit
+          ? { oldName, newName, note, updateProducts }
+          : { name: newName, note }
+      )
+    });
+    if (res.status === 401) return;
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      showToast('<i class="fa-solid fa-xmark"></i> ' + (data.message || 'Lỗi lưu loại sản phẩm'), 'error');
+      return;
+    }
+
+    if (Array.isArray(data.types)) {
+      productTypes = data.types;
+    } else {
+      await loadProductTypes();
+    }
+
+    if (data.updatedProductsCount > 0) {
+      await loadProducts();
+    }
+
+    closeModal('productTypeModal');
+    syncCategorySelectsAndCombo();
+    renderProductTypesTable();
+    renderAdminTable();
+
+    if (assignToProductModal) {
+      const pfLoai = document.getElementById('pf_loai');
+      if (pfLoai) pfLoai.value = newName;
+      hideComboboxDropdown('loai');
+    }
+
+    const extraMsg = data.updatedProductsCount > 0 ? ` (đã cập nhật ${data.updatedProductsCount} SP)` : '';
+    showToast(`<i class="fa-solid fa-circle-check"></i> ${isEdit ? 'Đã cập nhật' : 'Đã thêm'} loại "${escapeHtml(newName)}"${extraMsg}`, 'success');
+  } catch (err) {
+    showToast('<i class="fa-solid fa-xmark"></i> Lỗi kết nối server khi lưu loại sản phẩm', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = prevHtml || '<i class="fa-solid fa-floppy-disk"></i> Lưu loại SP';
+    }
+  }
+}
+
+async function deleteProductType(name) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) return;
+
+  const affectedCount = (products || []).filter(
+    p => String(p.loai || '').trim().toLowerCase() === cleanName.toLowerCase()
+  ).length;
+  const fallbackCategory = cleanName.toLowerCase() === 'khác' ? '' : 'Khác';
+
+  const confirmed = await showDeleteConfirmModal({
+    title: 'Xóa loại sản phẩm',
+    target: cleanName,
+    desc: affectedCount > 0
+      ? `Hiện có ${affectedCount} sản phẩm đang thuộc loại này. Khi xoá, các sản phẩm đó sẽ được chuyển sang "${fallbackCategory || 'Trống'}".`
+      : 'Bạn có chắc muốn xoá loại sản phẩm này khỏi danh mục?',
+    confirmText: 'Xác nhận xoá'
+  });
+  if (!confirmed) return;
+
+  try {
+    const res = await adminFetch('/api/admin/product-types', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: cleanName, reassignTo: fallbackCategory })
+    });
+    if (res.status === 401) return;
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      showToast('<i class="fa-solid fa-xmark"></i> ' + (data.message || 'Không thể xoá loại sản phẩm'), 'error');
+      return;
+    }
+
+    if (Array.isArray(data.types)) productTypes = data.types;
+    if (data.reassignedCount > 0) await loadProducts();
+    syncCategorySelectsAndCombo();
+    renderProductTypesTable();
+    renderAdminTable();
+    showToast(`<i class="fa-solid fa-circle-check"></i> Đã xoá loại "${escapeHtml(cleanName)}"`, 'success');
+  } catch (err) {
+    showToast('<i class="fa-solid fa-xmark"></i> Lỗi kết nối khi xoá loại sản phẩm', 'error');
+  }
+}
+
+async function syncProductTypesFromProducts() {
+  try {
+    const res = await adminFetch('/api/admin/product-types/sync', { method: 'POST' });
+    if (res.status === 401) return;
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      showToast('<i class="fa-solid fa-xmark"></i> ' + (data.message || 'Lỗi đồng bộ loại sản phẩm'), 'error');
+      return;
+    }
+    if (Array.isArray(data.types)) productTypes = data.types;
+    syncCategorySelectsAndCombo();
+    renderProductTypesTable();
+    showToast(
+      data.addedCount > 0
+        ? `<i class="fa-solid fa-circle-check"></i> Đã đồng bộ thêm ${data.addedCount} loại từ danh sách sản phẩm`
+        : '<i class="fa-solid fa-circle-check"></i> Danh sách loại đã đồng bộ đầy đủ với sản phẩm',
+      'success'
+    );
+  } catch (err) {
+    showToast('<i class="fa-solid fa-xmark"></i> Lỗi kết nối khi đồng bộ loại sản phẩm', 'error');
+  }
+}
+
+function filterProductsByType(typeName) {
+  const listBtn = document.getElementById('productSubTabBtn-list');
+  switchProductSubTab('list', listBtn);
+  const select = document.getElementById('adminTypeFilter');
+  if (select) {
+    populateProductTypeFilter();
+    select.value = typeName;
+  }
+  adminPage = 1;
+  renderAdminTable();
 }
 
 let currentParsedReceipt = null;
@@ -6826,16 +7169,14 @@ function sk_statusBadge(status) {
 }
 
 function sk_initStockTab() {
-  // Populate category filter once
+  // Populate category filter dynamically from merged product types
   const catSel = document.getElementById('sk_catFilter');
-  if (catSel && catSel.options.length <= 1 && products && products.length > 0) {
-    const cats = [...new Set(products.map(p => p.loai).filter(Boolean))].sort();
-    cats.forEach(c => {
-      const opt = document.createElement('option');
-      opt.value = c;
-      opt.textContent = c;
-      catSel.appendChild(opt);
-    });
+  if (catSel) {
+    const cur = catSel.value;
+    const cats = getMergedProductTypeNames();
+    catSel.innerHTML = '<option value="">Tất cả loại</option>' +
+      cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    if (cats.includes(cur)) catSel.value = cur;
   }
   sk_page = 1;
   sk_filterAndRender();
@@ -8036,7 +8377,7 @@ function createOrderFromExisting(id) {
   const catSelect = document.getElementById('oc_categoryFilter');
   if (catSelect) {
     catSelect.innerHTML = '<option value="">Danh mục</option>';
-    const categories = [...new Set(products.map(p => p.loai).filter(Boolean))];
+    const categories = getMergedProductTypeNames();
     categories.forEach(cat => {
       const opt = document.createElement('option');
       opt.value = cat;
@@ -8080,7 +8421,7 @@ function showCreateOrderModal() {
   const catSelect = document.getElementById('oc_categoryFilter');
   if (catSelect) {
     catSelect.innerHTML = '<option value="">Danh mục</option>';
-    const categories = [...new Set(products.map(p => p.loai).filter(Boolean))];
+    const categories = getMergedProductTypeNames();
     categories.forEach(cat => {
       const opt = document.createElement('option');
       opt.value = cat;
@@ -8149,7 +8490,7 @@ function editPendingOrder(id) {
   const catSelect = document.getElementById('oc_categoryFilter');
   if (catSelect) {
     catSelect.innerHTML = '<option value="">Danh mục</option>';
-    const categories = [...new Set(products.map(p => p.loai).filter(Boolean))];
+    const categories = getMergedProductTypeNames();
     categories.forEach(cat => {
       const opt = document.createElement('option');
       opt.value = cat;

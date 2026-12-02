@@ -63,6 +63,7 @@ const SPAM_DEVICES_FILE = path.join(DATA_DIR, 'spam_devices.json');
 const SUPPLIERS_FILE = path.join(DATA_DIR, 'suppliers.json');
 const STOCK_RECEIPTS_FILE = path.join(DATA_DIR, 'stock_receipts.json');
 const ORDER_RETURNS_FILE = path.join(DATA_DIR, 'order_returns.json');
+const PRODUCT_TYPES_FILE = path.join(DATA_DIR, 'product_types.json');
 const BUNDLED_PRODUCTS_SEED = path.join(BUNDLED_DATA_DIR, 'products.json');
 
 const IMG_DIR = path.join(DATA_DIR, 'public_img');
@@ -249,6 +250,7 @@ let spamDevices = [];
 let suppliers = [];
 let stockReceipts = [];
 let orderReturns = [];
+let productTypes = [];
 
 const deviceOrderAttempts = new Map();
 const blockedDevices = new Map();
@@ -262,6 +264,79 @@ const saveSpamDevices = makeQueuedWriter(SPAM_DEVICES_FILE, null); // visitor_ac
 const saveSuppliers = makeQueuedWriter(SUPPLIERS_FILE, 'suppliers');
 const saveStockReceipts = makeQueuedWriter(STOCK_RECEIPTS_FILE, null);
 const saveOrderReturns = makeQueuedWriter(ORDER_RETURNS_FILE, 'order_returns');
+const saveProductTypes = makeQueuedWriter(PRODUCT_TYPES_FILE, 'product_types');
+
+function normalizeProductTypeEntry(entry) {
+  if (typeof entry === 'string') {
+    const name = entry.trim();
+    return name ? { name, note: '', createdAt: Date.now() } : null;
+  }
+  if (!entry || typeof entry !== 'object') return null;
+  const name = String(entry.name || '').trim();
+  if (!name) return null;
+  return {
+    name,
+    note: String(entry.note || '').trim(),
+    createdAt: Number(entry.createdAt) || Date.now()
+  };
+}
+
+function mergeProductTypesList(existingList = [], extraNames = []) {
+  const map = new Map();
+  (Array.isArray(existingList) ? existingList : []).forEach((item) => {
+    const norm = normalizeProductTypeEntry(item);
+    if (!norm) return;
+    const key = norm.name.toLowerCase();
+    if (!map.has(key)) map.set(key, norm);
+  });
+  (Array.isArray(extraNames) ? extraNames : []).forEach((raw) => {
+    const name = String(raw || '').trim();
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, { name, note: '', createdAt: Date.now() });
+    }
+  });
+  return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+}
+
+async function getLatestAppSettingList(key, fallbackList) {
+  if (IS_VERCEL && sql) {
+    try {
+      const { rows } = await sql`SELECT value FROM app_settings WHERE key = ${key}`;
+      if (rows.length > 0) {
+        const parsed = JSON.parse(rows[0].value);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (err) {
+      console.error(`Lỗi đọc ${key} từ DB:`, err);
+    }
+  }
+  return Array.isArray(fallbackList) ? fallbackList : [];
+}
+
+async function ensureProductTypes(names) {
+  const cleanNames = (Array.isArray(names) ? names : [names])
+    .map((n) => String(n || '').trim())
+    .filter(Boolean);
+  if (cleanNames.length === 0) return;
+
+  let currentTypes = await getLatestAppSettingList('product_types', productTypes);
+  const existingKeys = new Set(
+    currentTypes.map((t) => String((t && t.name) || t || '').trim().toLowerCase()).filter(Boolean)
+  );
+  const missing = cleanNames.filter((n) => !existingKeys.has(n.toLowerCase()));
+  if (missing.length === 0) return;
+
+  currentTypes = mergeProductTypesList(currentTypes, missing);
+  productTypes = currentTypes;
+  try {
+    await saveProductTypes(currentTypes);
+    await broadcastUpdate('product_types_updated');
+  } catch (err) {
+    console.error('Lỗi tự đồng bộ loại sản phẩm:', err);
+  }
+}
 
 // seedImagesFromPublic() removed — images are now stored in Vercel Blob, not local FS.
 
@@ -379,7 +454,7 @@ async function initializeData() {
       if (results[0].status === 'rejected' && String(results[0].reason).includes('does not exist')) {
         await initDbSchema();
         results = await Promise.allSettled([
-          sql`SELECT key, value FROM app_settings WHERE key IN ('products', 'settings', 'suppliers', 'order_returns')`,
+          sql`SELECT key, value FROM app_settings WHERE key IN ('products', 'settings', 'suppliers', 'order_returns', 'product_types')`,
           sql`SELECT * FROM visitor_activity WHERE lock_until > ${Date.now()}`
         ]);
       }
@@ -443,6 +518,25 @@ async function initializeData() {
           console.log(`✅ Loaded ${orderReturns.length} order returns from Vercel DB.`);
         } else {
           orderReturns = [];
+        }
+
+        // 5. Parse product_types (seed 1 lần từ danh sách sản phẩm nếu chưa có)
+        if (rowMap.product_types) {
+          try {
+            const parsed = JSON.parse(rowMap.product_types);
+            productTypes = mergeProductTypesList(Array.isArray(parsed) ? parsed : []);
+          } catch {
+            productTypes = [];
+          }
+          console.log(`✅ Loaded ${productTypes.length} product types from Vercel DB.`);
+        } else {
+          productTypes = mergeProductTypesList([], products.map(p => p.loai));
+          await sql`
+            INSERT INTO app_settings (key, value, updated_at)
+            VALUES ('product_types', ${JSON.stringify(productTypes)}, NOW())
+            ON CONFLICT (key) DO NOTHING
+          `.catch(e => console.error('Lỗi seed product_types:', e));
+          console.log(`🏷️ Seeded ${productTypes.length} product types.`);
         }
       } else {
         console.error('❌ Lỗi load app_settings từ Vercel DB:', setRes.reason);
@@ -535,6 +629,15 @@ async function initializeData() {
       stockReceipts = await readJSONAsync(STOCK_RECEIPTS_FILE, []);
       orderReturns = await readJSONAsync(ORDER_RETURNS_FILE, []);
 
+      if (!(await existsAsync(PRODUCT_TYPES_FILE))) {
+        productTypes = mergeProductTypesList([], products.map(p => p.loai));
+        await fsp.writeFile(PRODUCT_TYPES_FILE, JSON.stringify(productTypes, null, 2), 'utf8');
+        console.log(`🏷️ Đã tạo product_types.json (${productTypes.length} loại) tại:`, PRODUCT_TYPES_FILE);
+      } else {
+        const rawTypes = await readJSONAsync(PRODUCT_TYPES_FILE, []);
+        productTypes = mergeProductTypesList(rawTypes);
+      }
+
       blockedDevices.clear();
       spamDevices.forEach(entry => {
         if (entry.lockUntil && entry.lockUntil > Date.now()) {
@@ -565,7 +668,7 @@ app.set('trust proxy', 1); // cần thiết khi chạy sau proxy của Railway/R
 // Nén gzip/brotli để giảm kích thước response (76KB JSON → ~12KB)
 app.use(compression());
 
-const instanceTimestamps = { products: 0, settings: 0, suppliers: 0 };
+const instanceTimestamps = { products: 0, settings: 0, suppliers: 0, product_types: 0 };
 
 async function syncVercelCache() {
   if (!IS_VERCEL) return;
@@ -593,6 +696,13 @@ async function syncVercelCache() {
       if (supRows.length > 0) {
         suppliers = JSON.parse(supRows[0].value);
         instanceTimestamps.suppliers = updates.suppliers;
+      }
+    }
+    if (updates.product_types && updates.product_types > instanceTimestamps.product_types) {
+      const { rows: ptRows } = await sql`SELECT value FROM app_settings WHERE key = 'product_types'`;
+      if (ptRows.length > 0) {
+        productTypes = mergeProductTypesList(JSON.parse(ptRows[0].value));
+        instanceTimestamps.product_types = updates.product_types;
       }
     }
   } catch (err) {
@@ -2046,6 +2156,7 @@ app.post('/api/admin/products', requireAdmin, upload.single('image'), async (req
 
   try {
     await saveProducts(productsList);
+    await ensureProductTypes([product.loai]);
     await broadcastUpdate('products_updated');
   } catch (err) {
     return res.status(500).json({ ok: false, message: 'Lỗi lưu dữ liệu.' });
@@ -2136,6 +2247,7 @@ app.put('/api/admin/products/update', requireAdmin, upload.single('image'), asyn
 
   try {
     await saveProducts(productsList);
+    if (loai !== undefined) await ensureProductTypes([product.loai]);
     await broadcastUpdate('products_updated');
   } catch (err) {
     return res.status(500).json({ ok: false, message: 'Lỗi lưu dữ liệu.' });
@@ -2222,6 +2334,7 @@ app.put('/api/admin/products/:ma?', requireAdmin, upload.single('image'), async 
 
   try {
     await saveProducts(productsList);
+    if (loai !== undefined) await ensureProductTypes([product.loai]);
     await broadcastUpdate('products_updated');
   } catch (err) {
     return res.status(500).json({ ok: false, message: 'Lỗi lưu dữ liệu.' });
@@ -2360,6 +2473,8 @@ app.post('/api/admin/products/import', requireAdmin, async (req, res) => {
 
   try {
     await saveProducts(productsList);
+    const importedTypes = rows.map(r => String((r && r.loai) || '').trim()).filter(Boolean);
+    if (importedTypes.length > 0) await ensureProductTypes(importedTypes);
     await broadcastUpdate('products_updated');
   } catch (err) {
     console.error('Lỗi lưu sản phẩm sau import:', err);
@@ -3646,6 +3761,180 @@ app.get(['/api/suppliers', '/api/admin/suppliers'], requireAdmin, async (req, re
     }
   }
   res.json(suppliersList);
+});
+
+// =====================================================================
+// API QUẢN LÝ LOẠI SẢN PHẨM (PRODUCT TYPES CRUD)
+// =====================================================================
+app.get('/api/admin/product-types', requireAdmin, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  let list = await getLatestAppSettingList('product_types', productTypes);
+  list = mergeProductTypesList(list);
+  productTypes = list;
+  res.json({ ok: true, types: list });
+});
+
+app.post('/api/admin/product-types', requireAdmin, async (req, res) => {
+  const { name, note } = req.body || {};
+  const cleanName = String(name || '').trim();
+  if (!cleanName) {
+    return res.status(400).json({ ok: false, message: 'Vui lòng nhập tên loại sản phẩm.' });
+  }
+
+  try {
+    let list = mergeProductTypesList(await getLatestAppSettingList('product_types', productTypes));
+    if (list.some(t => t.name.toLowerCase() === cleanName.toLowerCase())) {
+      return res.status(409).json({ ok: false, message: `Loại sản phẩm "${cleanName}" đã tồn tại.` });
+    }
+
+    const newEntry = {
+      name: cleanName,
+      note: String(note || '').trim(),
+      createdAt: Date.now()
+    };
+    list = mergeProductTypesList([...list, newEntry]);
+    productTypes = list;
+    await saveProductTypes(list);
+    await broadcastUpdate('product_types_updated');
+    res.json({ ok: true, type: newEntry, types: list });
+  } catch (err) {
+    console.error('Lỗi thêm loại sản phẩm:', err);
+    res.status(500).json({ ok: false, message: 'Lỗi máy chủ khi thêm loại sản phẩm.' });
+  }
+});
+
+app.put('/api/admin/product-types', requireAdmin, async (req, res) => {
+  const { oldName, newName, note, updateProducts } = req.body || {};
+  const cleanOld = String(oldName || '').trim();
+  const cleanNew = String(newName || '').trim();
+
+  if (!cleanOld) {
+    return res.status(400).json({ ok: false, message: 'Thiếu tên loại sản phẩm cần sửa.' });
+  }
+  if (!cleanNew) {
+    return res.status(400).json({ ok: false, message: 'Tên loại sản phẩm mới không được để trống.' });
+  }
+
+  try {
+    let list = mergeProductTypesList(await getLatestAppSettingList('product_types', productTypes));
+    const idx = list.findIndex(t => t.name.toLowerCase() === cleanOld.toLowerCase());
+    if (idx === -1) {
+      return res.status(404).json({ ok: false, message: `Không tìm thấy loại "${cleanOld}".` });
+    }
+
+    const duplicateIdx = list.findIndex(t => t.name.toLowerCase() === cleanNew.toLowerCase());
+    if (duplicateIdx !== -1 && duplicateIdx !== idx) {
+      return res.status(409).json({ ok: false, message: `Loại sản phẩm "${cleanNew}" đã tồn tại.` });
+    }
+
+    const actualOldName = list[idx].name;
+    list[idx] = {
+      ...list[idx],
+      name: cleanNew,
+      note: note !== undefined ? String(note || '').trim() : (list[idx].note || ''),
+      updatedAt: Date.now()
+    };
+    list = mergeProductTypesList(list);
+    productTypes = list;
+    await saveProductTypes(list);
+    await broadcastUpdate('product_types_updated');
+
+    let updatedProductsCount = 0;
+    const shouldSyncProducts = updateProducts !== false && updateProducts !== 'false';
+    if (shouldSyncProducts && actualOldName !== cleanNew) {
+      let productsList = await getLatestAppSettingList('products', products);
+      productsList.forEach(p => {
+        if (p && String(p.loai || '').trim().toLowerCase() === actualOldName.toLowerCase()) {
+          p.loai = cleanNew;
+          p.updatedAt = Date.now();
+          updatedProductsCount++;
+        }
+      });
+      if (updatedProductsCount > 0) {
+        if (IS_VERCEL) {
+          products = productsList;
+        } else {
+          products = productsList;
+        }
+        await saveProducts(productsList);
+        await broadcastUpdate('products_updated');
+      }
+    }
+
+    res.json({ ok: true, type: list.find(t => t.name === cleanNew), updatedProductsCount, types: list });
+  } catch (err) {
+    console.error('Lỗi cập nhật loại sản phẩm:', err);
+    res.status(500).json({ ok: false, message: 'Lỗi máy chủ khi cập nhật loại sản phẩm.' });
+  }
+});
+
+app.delete('/api/admin/product-types', requireAdmin, async (req, res) => {
+  const rawName = (req.body && req.body.name) || req.query.name;
+  const rawReassign = (req.body && req.body.reassignTo !== undefined) ? req.body.reassignTo : req.query.reassignTo;
+  const cleanName = String(rawName || '').trim();
+  const cleanReassign = rawReassign !== undefined && rawReassign !== null ? String(rawReassign).trim() : '';
+
+  if (!cleanName) {
+    return res.status(400).json({ ok: false, message: 'Thiếu tên loại sản phẩm cần xoá.' });
+  }
+
+  try {
+    let list = mergeProductTypesList(await getLatestAppSettingList('product_types', productTypes));
+    const targetIdx = list.findIndex(t => t.name.toLowerCase() === cleanName.toLowerCase());
+    if (targetIdx === -1) {
+      return res.status(404).json({ ok: false, message: `Không tìm thấy loại "${cleanName}".` });
+    }
+
+    const removedName = list[targetIdx].name;
+    list.splice(targetIdx, 1);
+
+    let reassignedCount = 0;
+    let productsList = await getLatestAppSettingList('products', products);
+    productsList.forEach(p => {
+      if (p && String(p.loai || '').trim().toLowerCase() === removedName.toLowerCase()) {
+        p.loai = cleanReassign;
+        p.updatedAt = Date.now();
+        reassignedCount++;
+      }
+    });
+
+    if (reassignedCount > 0) {
+      if (cleanReassign) {
+        list = mergeProductTypesList(list, [cleanReassign]);
+      }
+      products = productsList;
+      await saveProducts(productsList);
+      await broadcastUpdate('products_updated');
+    }
+
+    productTypes = list;
+    await saveProductTypes(list);
+    await broadcastUpdate('product_types_updated');
+    res.json({ ok: true, reassignedCount, types: list });
+  } catch (err) {
+    console.error('Lỗi xoá loại sản phẩm:', err);
+    res.status(500).json({ ok: false, message: 'Lỗi máy chủ khi xoá loại sản phẩm.' });
+  }
+});
+
+app.post('/api/admin/product-types/sync', requireAdmin, async (req, res) => {
+  try {
+    const productsList = await getLatestAppSettingList('products', products);
+    let list = mergeProductTypesList(await getLatestAppSettingList('product_types', productTypes));
+    const beforeCount = list.length;
+    list = mergeProductTypesList(list, productsList.map(p => p.loai));
+    const addedCount = Math.max(0, list.length - beforeCount);
+
+    productTypes = list;
+    if (addedCount > 0 || !IS_VERCEL) {
+      await saveProductTypes(list);
+      await broadcastUpdate('product_types_updated');
+    }
+    res.json({ ok: true, addedCount, types: list });
+  } catch (err) {
+    console.error('Lỗi đồng bộ loại sản phẩm:', err);
+    res.status(500).json({ ok: false, message: 'Lỗi máy chủ khi đồng bộ loại sản phẩm.' });
+  }
 });
 
 // =====================================================================

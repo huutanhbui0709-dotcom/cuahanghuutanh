@@ -680,6 +680,11 @@
                 id="productSubTabBtn-import" onclick="switchProductSubTab('import', this)">
                 <i class="fa-solid fa-file-import text-blue-600"></i> Import & Đồng bộ
               </button>
+              <button
+                class="product-sub-tab-btn px-4 py-2 rounded-full font-semibold text-xs transition flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200"
+                id="productSubTabBtn-types" onclick="switchProductSubTab('types', this)">
+                <i class="fa-solid fa-tags text-emerald-600"></i> Loại sản phẩm
+              </button>
             </div>
           </div>
 
@@ -903,6 +908,59 @@
               <p class="mt-3 text-xs text-slate-400 flex items-center gap-1.5">
                 <i class="fa-solid fa-lightbulb text-amber-500"></i> Giá nhập từ file Excel mặc định là <strong>Giá vốn</strong>; <strong>Giá bán</strong> mặc định là 0 (Liên hệ). Nếu mã SP đã tồn tại sẽ cập nhật theo mã đó.
               </p>
+            </div>
+          </div>
+
+          <!-- SUB-TAB: QUẢN LÝ LOẠI SẢN PHẨM -->
+          <div id="product-sub-tab-types" style="display: none;">
+            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                <div class="flex items-center gap-3">
+                  <div class="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/70 flex items-center justify-center text-emerald-600">
+                    <i class="fa-solid fa-tags text-lg"></i>
+                  </div>
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <h2 class="text-base font-extrabold text-slate-900">Quản lý Loại sản phẩm</h2>
+                      <span id="productTypeCount" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">0 loại</span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5">Quản lý danh mục nhóm hàng dùng khi thêm/sửa sản phẩm và bộ lọc hệ thống</p>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" onclick="syncProductTypesFromProducts()"
+                    class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer">
+                    <i class="fa-solid fa-rotate text-blue-600"></i> Đồng bộ từ SP
+                  </button>
+                  <button type="button" onclick="openProductTypeModal()"
+                    class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer">
+                    <i class="fa-solid fa-plus"></i> Thêm loại sản phẩm
+                  </button>
+                </div>
+              </div>
+
+              <div class="mt-4 mb-4 flex flex-wrap items-center gap-3">
+                <div class="relative flex-1 min-w-[220px] max-w-sm">
+                  <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                  <input type="text" id="productTypeSearch" class="filter-input w-full pl-9 text-sm rounded-xl border border-slate-200"
+                    placeholder="Tìm tên loại sản phẩm..." oninput="renderProductTypesTable()" />
+                </div>
+              </div>
+
+              <div class="overflow-x-auto rounded-xl border border-slate-200/80">
+                <table class="data-table w-full text-sm">
+                  <thead>
+                    <tr class="bg-slate-50/90 text-slate-600 text-[11px] uppercase tracking-wider">
+                      <th class="w-12 text-center">#</th>
+                      <th>TÊN LOẠI SẢN PHẨM</th>
+                      <th class="w-36 text-center">SỐ SẢN PHẨM</th>
+                      <th>GHI CHÚ</th>
+                      <th class="w-28 text-center">THAO TÁC</th>
+                    </tr>
+                  </thead>
+                  <tbody id="productTypesTable"></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
@@ -1972,7 +2030,13 @@
 
               <!-- Loại hàng hóa -->
               <div class="combobox-container relative" id="combo_loai_container">
-                <label class="block text-xs font-bold text-slate-700 mb-1">Loại / Nhóm hàng *</label>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-xs font-bold text-slate-700">Loại / Nhóm hàng *</label>
+                  <button type="button" onclick="openProductTypeModal('', true)"
+                    class="text-[11px] font-bold text-amber-600 hover:text-amber-700 hover:underline flex items-center gap-1 cursor-pointer">
+                    <i class="fa-solid fa-plus-circle"></i> Thêm loại mới
+                  </button>
+                </div>
                 <div class="relative">
                   <i
                     class="fa-solid fa-tag absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
@@ -2084,6 +2148,61 @@
         <button id="btnSaveProduct" onclick="saveProductForm()"
           class="px-6 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-450 hover:to-amber-500 active:scale-95 text-slate-950 font-black text-xs rounded-xl shadow-md shadow-amber-500/20 transition flex items-center gap-2 cursor-pointer">
           <i class="fa-solid fa-floppy-disk text-slate-950"></i> Lưu sản phẩm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======= PRODUCT TYPE MODAL (ADD / EDIT CATEGORY) ======= -->
+  <div class="modal-overlay center" id="productTypeModal">
+    <div class="modal bg-white dark:bg-slate-900 rounded-2xl shadow-2xl overflow-hidden flex flex-col w-[94vw] max-w-[460px] mx-auto border border-slate-200/90 dark:border-slate-800">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
+            <i class="fa-solid fa-tags text-sm"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-black tracking-tight" id="ptModalTitle">Thêm loại sản phẩm</h3>
+            <p class="text-[11px] text-slate-400">Dùng để phân loại sản phẩm trong kho và cửa hàng</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('productTypeModal')"
+          class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <input type="hidden" id="ptf_oldName" />
+        <input type="hidden" id="ptf_assignToProductModal" value="0" />
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">Tên loại sản phẩm *</label>
+          <input type="text" id="ptf_name" class="form-control text-sm font-semibold"
+            placeholder="Ví dụ: DUNGCU, Đèn LED, Thiết bị điện..."
+            onkeydown="if(event.key==='Enter'){event.preventDefault();saveProductTypeForm();}" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">Ghi chú (tuỳ chọn)</label>
+          <input type="text" id="ptf_note" class="form-control text-sm"
+            placeholder="Mô tả ngắn về nhóm hàng này..."
+            onkeydown="if(event.key==='Enter'){event.preventDefault();saveProductTypeForm();}" />
+        </div>
+        <div id="ptf_syncProductsWrap" style="display: none;" class="p-3 rounded-xl bg-amber-50 border border-amber-200/80">
+          <label class="flex items-start gap-2.5 cursor-pointer text-xs text-amber-900 font-semibold">
+            <input type="checkbox" id="ptf_syncProducts" checked class="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500" />
+            <span>Tự động cập nhật tên mới cho tất cả sản phẩm đang thuộc loại cũ</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2.5 bg-slate-50/70 dark:bg-slate-900">
+        <button type="button" onclick="closeModal('productTypeModal')"
+          class="px-4 py-2 rounded-xl bg-slate-200/70 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer">
+          Hủy bỏ
+        </button>
+        <button type="button" id="btnSaveProductType" onclick="saveProductTypeForm()"
+          class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer">
+          <i class="fa-solid fa-floppy-disk"></i> Lưu loại SP
         </button>
       </div>
     </div>
@@ -2987,7 +3106,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <script src="js/admin.js?v=7.0"></script>
+  <script src="js/admin.js?v=7.1"></script>
 </body>
 
 </html>
