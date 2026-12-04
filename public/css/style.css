@@ -2307,6 +2307,10 @@ html.dark .search-clear-btn:hover {
   flex-shrink: 0;
 }
 
+#siteFooter {
+  overflow-anchor: none;
+}
+
 @media (min-width: 1660px) {
   .shop-shell {
     gap: 1.5rem;

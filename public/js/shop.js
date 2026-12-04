@@ -2579,6 +2579,7 @@ function scrollToTop() {
 // ORDER LOOKUP CONTROLLER
 // ==============================
 let isLookupView = false;
+let savedShopScrollY = 0;
 
 function toggleLookupView() {
   const shopView = document.getElementById('view-shop');
@@ -2590,24 +2591,31 @@ function toggleLookupView() {
   isLookupView = !isLookupView;
 
   if (isLookupView) {
-    // Chuyển sang trang tra cứu
+    // Lưu vị trí cuộn hiện tại trước khi chuyển sang trang tra cứu
+    savedShopScrollY = window.scrollY || 0;
     shopView.style.display = 'none';
     lookupView.style.display = 'block';
     if (lookupBtn) {
       lookupBtn.innerHTML = '<span><i class="fa-solid fa-store"></i></span><span class="max-sm:hidden">Trang chủ cửa hàng</span>';
       lookupBtn.className = "bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-900 font-bold px-3 py-2 xs:px-4 xs:py-2 sm:px-5 sm:py-2.5 rounded-xl transition duration-150 flex items-center gap-1.5 xxs:gap-2 text-sm sm:text-base shadow-lg shadow-amber-500/20";
     }
+    window.scrollTo({ top: 0, behavior: 'auto' });
     // Auto-focus input
     const input = document.getElementById('lookupInput');
-    if (input) input.focus();
+    if (input) {
+      try { input.focus({ preventScroll: true }); } catch (_) { input.focus(); }
+    }
   } else {
-    // Quay lại trang cửa hàng
+    // Quay lại trang cửa hàng và khôi phục đúng vị trí trước đó (tránh browser anchor kéo xuống footer)
+    const targetTop = Math.max(0, Number(savedShopScrollY) || 0);
     shopView.style.display = '';
     lookupView.style.display = 'none';
     if (lookupBtn) {
       lookupBtn.innerHTML = '<span><i class="fa-solid fa-receipt" style="color: rgb(255, 212, 59);"></i></span><span class="max-sm:hidden">Tra cứu đơn</span>';
       lookupBtn.className = "bg-slate-800 hover:bg-slate-700 active:scale-95 text-amber-400 font-bold px-3 py-2 xs:px-4 xs:py-2 sm:px-5 sm:py-2.5 rounded-xl transition duration-150 flex items-center gap-1.5 xxs:gap-2 text-sm sm:text-base border border-amber-400/30 hover:border-amber-400/60 shadow-lg";
     }
+    window.scrollTo({ top: targetTop, behavior: 'auto' });
+    requestAnimationFrame(() => window.scrollTo({ top: targetTop, behavior: 'auto' }));
   }
 }
 
@@ -2620,9 +2628,11 @@ function openLookupWithOrderId(orderId) {
 
   if (!shopView || !lookupView) return;
 
+  if (!isLookupView) savedShopScrollY = window.scrollY || 0;
   isLookupView = true;
   shopView.style.display = 'none';
   lookupView.style.display = 'block';
+  window.scrollTo({ top: 0, behavior: 'auto' });
   if (lookupBtn) {
     lookupBtn.innerHTML = '<span><i class="fa-solid fa-store"></i></span><span class="max-sm:hidden">Trang chủ cửa hàng</span>';
     lookupBtn.className = "bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-900 font-bold px-3 py-2 xs:px-4 xs:py-2 sm:px-5 sm:py-2.5 rounded-xl transition duration-150 flex items-center gap-1.5 xxs:gap-2 text-sm sm:text-base shadow-lg shadow-amber-500/20";
