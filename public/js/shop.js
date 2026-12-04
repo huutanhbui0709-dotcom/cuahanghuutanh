@@ -556,15 +556,15 @@ function renderShop() {
           </span>
         </div>
       </div>
-      <div class="p-4 shop-desktop-card-body flex flex-col flex-1">
+      <div class="p-3 2xl:p-4 shop-desktop-card-body flex flex-col flex-1">
         <span class="font-mono text-[10px] text-slate-400 uppercase mb-1 tracking-wide">${p.ma}</span>
-        <div class="text-[15px] font-bold text-slate-800 leading-tight mb-2 line-clamp-2 min-h-[38px] cursor-pointer hover:text-blue-600 transition" title="${escapeHtml(getProductDisplayName(p))}" onclick="showProductDetails('${p.ma.replace(/'/g, "\\'")}')">${escapeHtml(getProductDisplayName(p))}</div>
-        <div class="mt-auto flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-2.5">
-          <div class="flex items-baseline gap-0.5 min-w-0">
-            <span class="text-[17px] 2xl:text-xl font-black text-slate-900 leading-none whitespace-nowrap">${formatPrice(p.gia)}</span>
-            ${p.donvi ? `<span class="text-[11px] text-slate-400 font-medium shrink-0">/${p.donvi}</span>` : ''}
+        <div class="text-[14px] 2xl:text-[15px] font-bold text-slate-800 leading-tight mb-2 line-clamp-2 min-h-[36px] 2xl:min-h-[38px] cursor-pointer hover:text-blue-600 transition" title="${escapeHtml(getProductDisplayName(p))}" onclick="showProductDetails('${p.ma.replace(/'/g, "\\'")}')">${escapeHtml(getProductDisplayName(p))}</div>
+        <div class="mt-auto flex flex-nowrap items-center justify-between gap-1.5 border-t border-slate-100 pt-2.5">
+          <div class="shop-card-price-wrap">
+            <span class="text-[15px] 2xl:text-[18px] font-black text-slate-900 leading-tight whitespace-nowrap">${formatPrice(p.gia)}</span>
+            ${p.donvi ? `<span class="text-[11px] 2xl:text-xs text-slate-400 font-semibold leading-none mt-0.5 whitespace-nowrap">/${p.donvi}</span>` : ''}
           </div>
-          <button class="btn-card-add shrink-0 px-2.5 2xl:px-3.5 py-2 font-bold rounded-xl flex items-center justify-center gap-1.5 shadow-sm text-xs 2xl:text-[13px] whitespace-nowrap cursor-pointer" onclick="addToCart('${p.ma.replace(/'/g, "\\'")}')" title="Thêm vào giỏ">
+          <button class="btn-card-add shrink-0 px-2.5 2xl:px-3.5 py-1.5 2xl:py-2 font-bold rounded-lg 2xl:rounded-xl flex items-center justify-center gap-1 2xl:gap-1.5 shadow-sm text-[11.5px] 2xl:text-[13px] whitespace-nowrap cursor-pointer" onclick="addToCart('${p.ma.replace(/'/g, "\\'")}')" title="Thêm vào giỏ">
             <i class="fa-solid fa-cart-plus"></i>
             <span>Thêm giỏ</span>
           </button>
@@ -1451,14 +1451,31 @@ function renderSliderDOM(slideUrls) {
   const dotsContainer = document.getElementById('slideDots');
   if (!slidesContainer || !dotsContainer || !Array.isArray(slideUrls) || slideUrls.length === 0) return false;
 
+  window.__heroSlideUrls = [...slideUrls];
+
   slidesContainer.innerHTML = slideUrls.map((url, i) =>
     `<div class="hero-slide${i === 0 ? ' active' : ''}" style="background-image:url('${url}');"></div>`
   ).join('');
 
   dotsContainer.innerHTML = slideUrls.map((_, i) =>
-    `<span class="dot${i === 0 ? ' active' : ''}" onclick="setSlide(${i})"></span>`
+    `<span class="dot${i === 0 ? ' active' : ''}" onclick="event.stopPropagation(); setSlide(${i})"></span>`
   ).join('');
   return true;
+}
+
+function openHeroBannerLightbox(event) {
+  if (event && event.target && event.target.closest('button, .dot')) return;
+  let urls = Array.isArray(window.__heroSlideUrls) ? window.__heroSlideUrls.filter(Boolean) : [];
+  if (urls.length === 0) {
+    const slides = document.querySelectorAll('#heroSlides .hero-slide');
+    urls = Array.from(slides).map(el => {
+      const m = String(el.style.backgroundImage || '').match(/url\(["']?(.+?)["']?\)/);
+      return m ? m[1] : '';
+    }).filter(Boolean);
+  }
+  if (urls.length === 0) return;
+  const idx = Math.max(0, Math.min(Number(currentSlideIdx) || 0, urls.length - 1));
+  openFullScreenImage(urls[idx], urls, idx);
 }
 
 async function initSlider() {
@@ -2231,8 +2248,33 @@ function addDetailProductToCart(ma) {
   closeProductDetailModal();
 }
 
-// Lightbox xem ảnh full-screen
-function openFullScreenImage(src) {
+// Lightbox xem ảnh full-screen (hỗ trợ cả ảnh đơn và bộ sưu tập Hero Banner)
+let fullscreenGalleryUrls = [];
+let fullscreenGalleryIdx = 0;
+
+function updateFullScreenImageControls() {
+  const prevBtn = document.getElementById('fsPrevBtn');
+  const nextBtn = document.getElementById('fsNextBtn');
+  const counterEl = document.getElementById('fsCounter');
+  const hasGallery = fullscreenGalleryUrls.length > 1;
+  if (prevBtn) prevBtn.style.display = hasGallery ? 'flex' : 'none';
+  if (nextBtn) nextBtn.style.display = hasGallery ? 'flex' : 'none';
+  if (counterEl) {
+    counterEl.style.display = hasGallery ? 'inline-flex' : 'none';
+    if (hasGallery) counterEl.textContent = `${fullscreenGalleryIdx + 1} / ${fullscreenGalleryUrls.length}`;
+  }
+}
+
+function stepFullScreenImage(delta, event) {
+  if (event) event.stopPropagation();
+  if (fullscreenGalleryUrls.length <= 1) return;
+  fullscreenGalleryIdx = (fullscreenGalleryIdx + delta + fullscreenGalleryUrls.length) % fullscreenGalleryUrls.length;
+  const img = document.getElementById('fullscreenImage');
+  if (img) img.src = fullscreenGalleryUrls[fullscreenGalleryIdx];
+  updateFullScreenImageControls();
+}
+
+function openFullScreenImage(src, galleryList = null, startIdx = 0) {
   let overlay = document.getElementById('fullscreenImageOverlay');
   if (!overlay) {
     overlay = document.createElement('div');
@@ -2240,11 +2282,18 @@ function openFullScreenImage(src) {
     overlay.className = 'fixed inset-0 bg-black/90 z-[10000] flex items-center justify-center p-4 cursor-zoom-out opacity-0 transition-opacity duration-200 pointer-events-none';
     overlay.onclick = closeFullScreenImage;
     overlay.innerHTML = `
-      <button class="absolute top-4 right-4 text-white text-3xl font-light hover:text-slate-300 transition w-10 h-10 flex items-center justify-center" onclick="closeFullScreenImage()">✕</button>
-      <img id="fullscreenImage" src="" class="max-w-full max-h-full object-contain rounded shadow-2xl transition-transform duration-200 scale-95" />
+      <button type="button" class="absolute top-4 right-4 z-20 text-white text-2xl font-light hover:text-amber-400 bg-black/40 hover:bg-black/70 rounded-full transition w-10 h-10 flex items-center justify-center cursor-pointer" onclick="event.stopPropagation(); closeFullScreenImage()" title="Đóng">✕</button>
+      <span id="fsCounter" style="display:none;" class="absolute top-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-black/55 text-white text-xs font-bold border border-white/15">1 / 1</span>
+      <button type="button" id="fsPrevBtn" style="display:none;" onclick="stepFullScreenImage(-1, event)" class="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center text-lg transition cursor-pointer" title="Ảnh trước">&#10094;</button>
+      <button type="button" id="fsNextBtn" style="display:none;" onclick="stepFullScreenImage(1, event)" class="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center text-lg transition cursor-pointer" title="Ảnh sau">&#10095;</button>
+      <img id="fullscreenImage" src="" onclick="event.stopPropagation()" class="max-w-full max-h-[90vh] object-contain rounded-xl shadow-2xl transition-transform duration-200 scale-95 cursor-default" />
     `;
     document.body.appendChild(overlay);
   }
+
+  fullscreenGalleryUrls = Array.isArray(galleryList) && galleryList.length > 0 ? [...galleryList] : [];
+  fullscreenGalleryIdx = Math.max(0, Math.min(Number(startIdx) || 0, Math.max(0, fullscreenGalleryUrls.length - 1)));
+  updateFullScreenImageControls();
 
   const img = document.getElementById('fullscreenImage');
   img.src = src;
@@ -2265,7 +2314,16 @@ function closeFullScreenImage() {
     overlay.classList.remove('opacity-100');
     overlay.classList.add('pointer-events-none');
   }
+  fullscreenGalleryUrls = [];
+  fullscreenGalleryIdx = 0;
 }
+
+document.addEventListener('keydown', function (e) {
+  const overlay = document.getElementById('fullscreenImageOverlay');
+  if (!overlay || !overlay.classList.contains('opacity-100')) return;
+  if (e.key === 'ArrowLeft') stepFullScreenImage(-1);
+  else if (e.key === 'ArrowRight') stepFullScreenImage(1);
+});
 
 // ==============================
 // REALTIME UPDATES LISTENERS
