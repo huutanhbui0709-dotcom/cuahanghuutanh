@@ -2252,26 +2252,69 @@ function addDetailProductToCart(ma) {
 let fullscreenGalleryUrls = [];
 let fullscreenGalleryIdx = 0;
 
+function renderFullScreenThumbnails() {
+  const thumbsEl = document.getElementById('fsThumbsStrip');
+  if (!thumbsEl) return;
+  if (fullscreenGalleryUrls.length <= 1) {
+    thumbsEl.style.display = 'none';
+    thumbsEl.innerHTML = '';
+    return;
+  }
+  thumbsEl.style.display = 'flex';
+  thumbsEl.innerHTML = fullscreenGalleryUrls.map((url, idx) => {
+    const isActive = idx === fullscreenGalleryIdx;
+    return `
+      <button type="button" data-fs-idx="${idx}" onclick="selectFullScreenImage(${idx}, event)"
+        class="w-14 h-10 sm:w-16 sm:h-11 rounded-lg overflow-hidden border-2 transition-all duration-150 shrink-0 cursor-pointer bg-slate-900 ${isActive ? 'border-amber-400 ring-2 ring-amber-400/50 opacity-100 scale-105' : 'border-white/25 opacity-60 hover:opacity-100 hover:border-white/60'}"
+        title="Ảnh ${idx + 1}">
+        <img src="${url}" loading="lazy" alt="Thumb ${idx + 1}" class="w-full h-full object-cover pointer-events-none" />
+      </button>`;
+  }).join('');
+}
+
 function updateFullScreenImageControls() {
   const prevBtn = document.getElementById('fsPrevBtn');
   const nextBtn = document.getElementById('fsNextBtn');
   const counterEl = document.getElementById('fsCounter');
+  const imgEl = document.getElementById('fullscreenImage');
+  const thumbsEl = document.getElementById('fsThumbsStrip');
   const hasGallery = fullscreenGalleryUrls.length > 1;
+
   if (prevBtn) prevBtn.style.display = hasGallery ? 'flex' : 'none';
   if (nextBtn) nextBtn.style.display = hasGallery ? 'flex' : 'none';
+  if (imgEl) {
+    imgEl.style.maxHeight = hasGallery ? 'calc(100vh - 150px)' : '90vh';
+  }
   if (counterEl) {
     counterEl.style.display = hasGallery ? 'inline-flex' : 'none';
     if (hasGallery) counterEl.textContent = `${fullscreenGalleryIdx + 1} / ${fullscreenGalleryUrls.length}`;
   }
+  if (thumbsEl && hasGallery) {
+    thumbsEl.querySelectorAll('button[data-fs-idx]').forEach((btn) => {
+      const idx = Number(btn.getAttribute('data-fs-idx'));
+      const active = idx === fullscreenGalleryIdx;
+      btn.className = `w-14 h-10 sm:w-16 sm:h-11 rounded-lg overflow-hidden border-2 transition-all duration-150 shrink-0 cursor-pointer bg-slate-900 ${active ? 'border-amber-400 ring-2 ring-amber-400/50 opacity-100 scale-105' : 'border-white/25 opacity-60 hover:opacity-100 hover:border-white/60'}`;
+      if (active) {
+        btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
+    });
+  }
+}
+
+function selectFullScreenImage(idx, event) {
+  if (event) event.stopPropagation();
+  if (fullscreenGalleryUrls.length === 0) return;
+  fullscreenGalleryIdx = Math.max(0, Math.min(Number(idx) || 0, fullscreenGalleryUrls.length - 1));
+  const img = document.getElementById('fullscreenImage');
+  if (img) img.src = fullscreenGalleryUrls[fullscreenGalleryIdx];
+  updateFullScreenImageControls();
 }
 
 function stepFullScreenImage(delta, event) {
   if (event) event.stopPropagation();
   if (fullscreenGalleryUrls.length <= 1) return;
-  fullscreenGalleryIdx = (fullscreenGalleryIdx + delta + fullscreenGalleryUrls.length) % fullscreenGalleryUrls.length;
-  const img = document.getElementById('fullscreenImage');
-  if (img) img.src = fullscreenGalleryUrls[fullscreenGalleryIdx];
-  updateFullScreenImageControls();
+  const nextIdx = (fullscreenGalleryIdx + delta + fullscreenGalleryUrls.length) % fullscreenGalleryUrls.length;
+  selectFullScreenImage(nextIdx);
 }
 
 function openFullScreenImage(src, galleryList = null, startIdx = 0) {
@@ -2279,20 +2322,27 @@ function openFullScreenImage(src, galleryList = null, startIdx = 0) {
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'fullscreenImageOverlay';
-    overlay.className = 'fixed inset-0 bg-black/90 z-[10000] flex items-center justify-center p-4 cursor-zoom-out opacity-0 transition-opacity duration-200 pointer-events-none';
+    overlay.className = 'fixed inset-0 bg-black/90 z-[10000] flex flex-col items-center justify-between py-4 px-3 sm:px-6 cursor-zoom-out opacity-0 transition-opacity duration-200 pointer-events-none';
     overlay.onclick = closeFullScreenImage;
     overlay.innerHTML = `
-      <button type="button" class="absolute top-4 right-4 z-20 text-white text-2xl font-light hover:text-amber-400 bg-black/40 hover:bg-black/70 rounded-full transition w-10 h-10 flex items-center justify-center cursor-pointer" onclick="event.stopPropagation(); closeFullScreenImage()" title="Đóng">✕</button>
-      <span id="fsCounter" style="display:none;" class="absolute top-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-black/55 text-white text-xs font-bold border border-white/15">1 / 1</span>
-      <button type="button" id="fsPrevBtn" style="display:none;" onclick="stepFullScreenImage(-1, event)" class="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center text-lg transition cursor-pointer" title="Ảnh trước">&#10094;</button>
-      <button type="button" id="fsNextBtn" style="display:none;" onclick="stepFullScreenImage(1, event)" class="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center text-lg transition cursor-pointer" title="Ảnh sau">&#10095;</button>
-      <img id="fullscreenImage" src="" onclick="event.stopPropagation()" class="max-w-full max-h-[90vh] object-contain rounded-xl shadow-2xl transition-transform duration-200 scale-95 cursor-default" />
+      <div class="w-full flex items-center justify-center relative shrink-0 h-9">
+        <span id="fsCounter" style="display:none;" class="px-3 py-1 rounded-full bg-black/55 text-white text-xs font-bold border border-white/15">1 / 1</span>
+        <button type="button" class="absolute right-0 top-1/2 -translate-y-1/2 z-20 text-white text-2xl font-light hover:text-amber-400 bg-black/40 hover:bg-black/70 rounded-full transition w-10 h-10 flex items-center justify-center cursor-pointer" onclick="event.stopPropagation(); closeFullScreenImage()" title="Đóng">✕</button>
+      </div>
+      <div class="relative flex-1 min-h-0 w-full flex items-center justify-center">
+        <button type="button" id="fsPrevBtn" style="display:none;" onclick="stepFullScreenImage(-1, event)" class="absolute left-0 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/55 hover:bg-black/85 text-white flex items-center justify-center text-lg transition cursor-pointer border border-white/15" title="Ảnh trước">&#10094;</button>
+        <img id="fullscreenImage" src="" onclick="event.stopPropagation()" class="max-w-full max-h-[90vh] object-contain rounded-xl shadow-2xl transition-transform duration-200 scale-95 cursor-default" />
+        <button type="button" id="fsNextBtn" style="display:none;" onclick="stepFullScreenImage(1, event)" class="absolute right-0 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/55 hover:bg-black/85 text-white flex items-center justify-center text-lg transition cursor-pointer border border-white/15" title="Ảnh sau">&#10095;</button>
+      </div>
+      <div id="fsThumbsStrip" onclick="event.stopPropagation()" style="display:none;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,0.3) transparent;"
+        class="shrink-0 mt-2 max-w-full overflow-x-auto items-center gap-2 px-3 py-2 rounded-2xl bg-black/60 backdrop-blur-md border border-white/15 cursor-default"></div>
     `;
     document.body.appendChild(overlay);
   }
 
   fullscreenGalleryUrls = Array.isArray(galleryList) && galleryList.length > 0 ? [...galleryList] : [];
   fullscreenGalleryIdx = Math.max(0, Math.min(Number(startIdx) || 0, Math.max(0, fullscreenGalleryUrls.length - 1)));
+  renderFullScreenThumbnails();
   updateFullScreenImageControls();
 
   const img = document.getElementById('fullscreenImage');
