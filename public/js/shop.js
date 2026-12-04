@@ -301,8 +301,8 @@ function renderRightSidebarFeatured() {
 
     return `
       <button type="button" onclick="showProductDetails(decodeURIComponent('${encodedMa}'))"
-        class="w-full p-3.5 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition group cursor-pointer">
-        <div class="w-12 h-12 rounded-xl bg-slate-50 dark:bg-[#0b1120] border border-slate-200/80 dark:border-slate-700 flex items-center justify-center overflow-hidden p-1 shrink-0">
+        class="w-full px-3.5 py-2.5 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition group cursor-pointer">
+        <div class="w-11 h-11 rounded-xl bg-slate-50 dark:bg-[#0b1120] border border-slate-200/80 dark:border-slate-700 flex items-center justify-center overflow-hidden p-1 shrink-0">
           ${imgHtml}
         </div>
         <div class="min-w-0 flex-1">
