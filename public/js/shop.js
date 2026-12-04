@@ -560,11 +560,11 @@ function renderShop() {
         <span class="font-mono text-[10px] text-slate-400 uppercase mb-1 tracking-wide">${p.ma}</span>
         <div class="text-[15px] font-bold text-slate-800 leading-tight mb-2 line-clamp-2 min-h-[38px] cursor-pointer hover:text-blue-600 transition" title="${escapeHtml(getProductDisplayName(p))}" onclick="showProductDetails('${p.ma.replace(/'/g, "\\'")}')">${escapeHtml(getProductDisplayName(p))}</div>
         <div class="mt-auto flex items-end justify-between gap-2 border-t border-slate-100 pt-3">
-          <div class="flex items-end gap-1">
-            <span class="text-xl font-black text-slate-900 leading-none">${formatPrice(p.gia)}</span>
-            ${p.donvi ? `<span class="text-xs text-slate-400 font-medium mb-0.5">/${p.donvi}</span>` : ''}
+          <div class="flex items-end gap-1 min-w-0">
+            <span class="text-lg xl:text-xl font-black text-slate-900 leading-none truncate">${formatPrice(p.gia)}</span>
+            ${p.donvi ? `<span class="text-xs text-slate-400 font-medium mb-0.5 shrink-0">/${p.donvi}</span>` : ''}
           </div>
-          <button class="btn-card-add shrink-0 px-4 py-2.5 font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm text-sm cursor-pointer" onclick="addToCart('${p.ma.replace(/'/g, "\\'")}')" title="Thêm vào giỏ">
+          <button class="btn-card-add shrink-0 px-3 xl:px-3.5 py-2 font-bold rounded-xl flex items-center justify-center gap-1.5 shadow-sm text-[13px] whitespace-nowrap cursor-pointer" onclick="addToCart('${p.ma.replace(/'/g, "\\'")}')" title="Thêm vào giỏ">
             <i class="fa-solid fa-cart-plus"></i>
             <span>Thêm giỏ</span>
           </button>
@@ -2494,7 +2494,7 @@ function toggleLookupView() {
     if (input) input.focus();
   } else {
     // Quay lại trang cửa hàng
-    shopView.style.display = 'block';
+    shopView.style.display = '';
     lookupView.style.display = 'none';
     if (lookupBtn) {
       lookupBtn.innerHTML = '<span><i class="fa-solid fa-receipt" style="color: rgb(255, 212, 59);"></i></span><span class="max-sm:hidden">Tra cứu đơn</span>';

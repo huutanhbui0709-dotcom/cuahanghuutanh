@@ -2270,13 +2270,34 @@ html.dark .search-clear-btn:hover {
   border-radius: 9999px;
 }
 
+@media (min-width: 1024px) and (max-width: 1159px) {
+  #productGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
 @media (min-width: 1440px) {
   .shop-shell {
     gap: 1rem;
   }
   .shop-outer-sidebar {
     display: flex;
-    width: 224px;
+    width: 242px;
+  }
+  #categorySidebar {
+    width: 242px;
+  }
+}
+
+@media (min-width: 1440px) and (max-width: 1619px) {
+  #productGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (min-width: 1620px) {
+  #productGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   }
 }
 
@@ -2284,7 +2305,8 @@ html.dark .search-clear-btn:hover {
   .shop-shell {
     gap: 1.5rem;
   }
-  .shop-outer-sidebar {
+  .shop-outer-sidebar,
+  #categorySidebar {
     width: 260px;
   }
 }
