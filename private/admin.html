@@ -1030,7 +1030,12 @@
                   </div>
                 </div>
 
-                <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+                <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0 flex-wrap">
+                  <button
+                    class="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 rounded-xl font-bold text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    onclick="exportInventoryReceiptsExcel(true)" title="Xuất danh sách phiếu nhập kho ra Excel">
+                    <i class="fa-solid fa-file-export"></i> <span>Xuất Excel phiếu nhập</span>
+                  </button>
                   <button
                     class="px-4 py-2 bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 rounded-xl font-black text-xs shadow-md shadow-amber-500/20 transition flex items-center gap-2 cursor-pointer shrink-0"
                     onclick="openStockReceiptFormModal()">
@@ -1204,6 +1209,18 @@
                   <i class="fa-solid fa-circle-notch fa-spin text-amber-500"></i>
                   <span id="inventoryStatusText">Đang phân tích file Excel...</span>
                 </div>
+              </div>
+
+              <div
+                class="mt-4 p-3.5 bg-emerald-50/80 rounded-xl border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3 flex-wrap">
+                <div class="flex items-center gap-2">
+                  <i class="fa-solid fa-file-export text-emerald-600"></i>
+                  <span><strong>Export phiếu nhập kho:</strong> Xuất toàn bộ chứng từ & chi tiết hàng hóa nhập kho ra file Excel (.xlsx).</span>
+                </div>
+                <button type="button" onclick="exportInventoryReceiptsExcel(false)"
+                  class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shadow-xs transition flex items-center gap-1.5">
+                  <i class="fa-solid fa-download"></i> Export Phiếu nhập kho
+                </button>
               </div>
             </div>
 
@@ -2491,10 +2508,16 @@
             <p class="text-xs text-slate-400 font-medium">Xem danh sách mặt hàng và giá vốn phiếu nhập</p>
           </div>
         </div>
-        <button onclick="closeModal('inventoryReceiptModal')"
-          class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer">
-          <i class="fa-solid fa-xmark text-lg"></i>
-        </button>
+        <div class="flex items-center gap-2 relative z-10">
+          <button type="button" id="btnExportReceiptDetailExcel" style="display:none;"
+            class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-file-excel"></i> <span>Xuất Excel</span>
+          </button>
+          <button onclick="closeModal('inventoryReceiptModal')"
+            class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer">
+            <i class="fa-solid fa-xmark text-lg"></i>
+          </button>
+        </div>
       </div>
       <div class="modal-body p-6 overflow-y-auto" id="inventoryReceiptDetailBody" style="max-height: 75vh;"></div>
     </div>
@@ -3135,7 +3158,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <script src="js/admin.js?v=7.6"></script>
+  <script src="js/admin.js?v=7.7"></script>
 </body>
 
 </html>

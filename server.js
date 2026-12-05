@@ -3404,6 +3404,94 @@ app.get('/api/admin/inventory/receipts/:id', requireAdmin, async (req, res) => {
   }
 });
 
+// Export hàng loạt chi tiết phiếu nhập kho (1 lần query cho cả danh sách)
+app.post('/api/admin/inventory/receipts/export-data', requireAdmin, async (req, res) => {
+  try {
+    const rawIds = req.body && Array.isArray(req.body.ids) ? req.body.ids : [];
+    const targetIds = rawIds.map(x => parseInt(x, 10)).filter(n => !isNaN(n));
+    const filterById = targetIds.length > 0;
+    const idSet = new Set(targetIds);
+
+    if (IS_VERCEL) {
+      const receiptRes = await sql`
+        SELECT id, receipt_code, import_date, supplier_name, note, warehouse_name,
+               total_amount, tax_code, invoice_number, serial_number, created_at
+        FROM stock_receipts
+        ORDER BY created_at DESC, id DESC
+      `;
+      const selectedReceipts = filterById
+        ? receiptRes.rows.filter(r => idSet.has(Number(r.id)))
+        : receiptRes.rows;
+
+      const itemsRes = await sql`
+        SELECT receipt_id, product_sku, product_name, unit, quantity,
+               unit_price, tax_rate, total_price, import_cost
+        FROM stock_receipt_items
+        ORDER BY id ASC
+      `;
+
+      const itemsByReceipt = new Map();
+      itemsRes.rows.forEach(item => {
+        const rid = Number(item.receipt_id);
+        if (filterById && !idSet.has(rid)) return;
+        if (!itemsByReceipt.has(rid)) itemsByReceipt.set(rid, []);
+        itemsByReceipt.get(rid).push({
+          product_sku: item.product_sku || '',
+          product_name: item.product_name || '',
+          unit: item.unit || '',
+          quantity: Number(item.quantity) || 0,
+          unit_price: Number(item.unit_price) || 0,
+          tax_rate: Number(item.tax_rate) || 0,
+          total_price: Number(item.total_price) || 0,
+          import_cost: Number(item.import_cost) || 0
+        });
+      });
+
+      const result = selectedReceipts.map(r => ({
+        id: r.id,
+        receipt_code: r.receipt_code || '',
+        import_date: r.import_date || '',
+        supplier_name: r.supplier_name || '',
+        note: r.note || '',
+        warehouse_name: r.warehouse_name || 'Kho chính',
+        total_amount: Math.round(Number(r.total_amount || 0)),
+        tax_code: r.tax_code || '',
+        invoice_number: r.invoice_number || '',
+        serial_number: r.serial_number || '',
+        created_at: r.created_at,
+        items: itemsByReceipt.get(Number(r.id)) || []
+      }));
+
+      return res.json({ ok: true, receipts: result });
+    }
+
+    const baseList = [...stockReceipts].reverse();
+    const selectedReceipts = filterById
+      ? baseList.filter(r => idSet.has(Number(r.id)))
+      : baseList;
+
+    const result = selectedReceipts.map(r => ({
+      id: r.id,
+      receipt_code: r.receipt_code || '',
+      import_date: r.import_date || '',
+      supplier_name: r.supplier_name || '',
+      note: r.note || '',
+      warehouse_name: r.warehouse_name || 'Kho chính',
+      total_amount: Math.round(Number(r.total_amount || 0)),
+      tax_code: r.tax_code || '',
+      invoice_number: r.invoice_number || '',
+      serial_number: r.serial_number || '',
+      created_at: r.created_at,
+      items: Array.isArray(r.items) ? r.items : []
+    }));
+
+    return res.json({ ok: true, receipts: result });
+  } catch (err) {
+    console.error('Lỗi export dữ liệu phiếu nhập kho:', err);
+    return res.status(500).json({ ok: false, message: 'Lỗi hệ thống: ' + err.message });
+  }
+});
+
 app.delete('/api/admin/inventory/receipts/:id', requireAdmin, async (req, res) => {
   const receiptId = parseInt(req.params.id);
   if (isNaN(receiptId)) {

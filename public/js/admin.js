@@ -7841,23 +7841,8 @@ function resetInventorySummary() {
   }
 }
 
-function filterInventoryHistory() {
-  const tbody = document.getElementById('inventoryHistoryTableBody');
-  if (!allInventoryReceipts || allInventoryReceipts.length === 0) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="8" style="text-align: center; color: var(--muted); padding: 20px 0;">
-          Chưa có chứng từ nhập kho nào được lưu.
-        </td>
-      </tr>
-    `;
-    const pagEl = document.getElementById('inventoryPagination');
-    if (pagEl) pagEl.innerHTML = '';
-    const infoEl = document.getElementById('inventoryPaginationInfo');
-    if (infoEl) infoEl.innerHTML = '';
-    resetInventorySummary();
-    return;
-  }
+function getFilteredInventoryReceipts() {
+  if (!allInventoryReceipts || allInventoryReceipts.length === 0) return [];
 
   // Parse receipt date helper
   const getReceiptDate = (r) => {
@@ -7868,8 +7853,8 @@ function filterInventoryHistory() {
     return r.created_at ? new Date(r.created_at) : new Date(0);
   };
 
-  const preset = document.getElementById('inventoryTimePresetFilter').value;
-  const query = document.getElementById('inventorySearchFilter').value.toLowerCase().trim();
+  const preset = document.getElementById('inventoryTimePresetFilter')?.value || 'all';
+  const query = (document.getElementById('inventorySearchFilter')?.value || '').toLowerCase().trim();
 
   let startLimit = null;
   let endLimit = null;
@@ -7908,8 +7893,8 @@ function filterInventoryHistory() {
     startLimit = new Date(now.getFullYear(), 0, 1);
     endLimit = todayEnd;
   } else if (preset === 'custom') {
-    const startVal = document.getElementById('inventoryStartDate').value;
-    const endVal = document.getElementById('inventoryEndDate').value;
+    const startVal = document.getElementById('inventoryStartDate')?.value;
+    const endVal = document.getElementById('inventoryEndDate')?.value;
     if (startVal) startLimit = new Date(startVal + 'T00:00:00');
     if (endVal) endLimit = new Date(endVal + 'T23:59:59.999');
   }
@@ -7921,15 +7906,35 @@ function filterInventoryHistory() {
       String(r.note || '').toLowerCase().includes(query);
 
     if (!matchQuery) return false;
-
     if (preset === 'all') return true;
 
     const rDate = getReceiptDate(r);
-    const matchDate = (!startLimit || rDate >= startLimit) && (!endLimit || rDate <= endLimit);
-    return matchDate;
+    return (!startLimit || rDate >= startLimit) && (!endLimit || rDate <= endLimit);
   });
 
   filtered.sort((a, b) => getReceiptDate(b) - getReceiptDate(a));
+  return filtered;
+}
+
+function filterInventoryHistory() {
+  const tbody = document.getElementById('inventoryHistoryTableBody');
+  if (!allInventoryReceipts || allInventoryReceipts.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="8" style="text-align: center; color: var(--muted); padding: 20px 0;">
+          Chưa có chứng từ nhập kho nào được lưu.
+        </td>
+      </tr>
+    `;
+    const pagEl = document.getElementById('inventoryPagination');
+    if (pagEl) pagEl.innerHTML = '';
+    const infoEl = document.getElementById('inventoryPaginationInfo');
+    if (infoEl) infoEl.innerHTML = '';
+    resetInventorySummary();
+    return;
+  }
+
+  const filtered = getFilteredInventoryReceipts();
 
   const total = filtered.length;
   const pages = Math.ceil(total / INVENTORY_PER_PAGE);
@@ -7987,6 +7992,9 @@ function filterInventoryHistory() {
             <button class="btn-act btn-act-view" onclick="openInventoryReceiptDetail(${r.id})" title="Xem chi tiết">
               <i class="fa-solid fa-eye"></i>
             </button>
+            <button class="btn-act btn-act-confirm" onclick="exportSingleStockReceiptExcel(${r.id})" title="Xuất Excel phiếu nhập">
+              <i class="fa-solid fa-file-excel"></i>
+            </button>
             <button class="btn-act btn-act-edit" onclick="editStockReceipt(${r.id})" title="Sửa chứng từ">
               <i class="fa-solid fa-pen"></i>
             </button>
@@ -8034,8 +8042,199 @@ function filterInventoryHistory() {
   }
 }
 
+async function exportSingleStockReceiptExcel(id, preloaded = null) {
+  if (typeof XLSX === 'undefined') {
+    showToast('<i class="fa-solid fa-xmark"></i> Thư viện xuất Excel chưa tải xong!', 'error');
+    return;
+  }
+
+  try {
+    let receiptData = preloaded;
+    if (!receiptData) {
+      const res = await adminFetch(`/api/admin/inventory/receipts/${id}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (!json.ok || !json.receipt) throw new Error(json.message || 'Không tìm thấy phiếu nhập kho.');
+      receiptData = { receipt: json.receipt, items: json.items || [] };
+    }
+
+    const { receipt, items } = receiptData;
+    let totalBeforeTax = 0;
+    let totalTax = 0;
+    let totalQty = 0;
+    (items || []).forEach(it => {
+      const amount = Number(it.total_price || 0);
+      const taxRate = Number(it.tax_rate || 0);
+      totalBeforeTax += amount;
+      totalTax += Math.round(amount * taxRate / 100);
+      totalQty += Number(it.quantity || 0);
+    });
+    const totalWithTax = totalBeforeTax + totalTax;
+
+    const aoa = [
+      ['PHIẾU NHẬP KHO MUA HÀNG'],
+      ['Mã chứng từ', receipt.receipt_code || '', '', 'Ngày nhập kho', receipt.import_date || ''],
+      ['Nhà cung cấp', receipt.supplier_name || '', '', 'Kho nhập', receipt.warehouse_name || 'Kho chính'],
+      ['Diễn giải / Ghi chú', receipt.note || ''],
+      [],
+      ['STT', 'Mã hàng hóa', 'Tên hàng hóa', 'ĐVT', 'Số lượng', 'Đơn giá', 'Thuế (%)', 'Thành tiền', 'Giá vốn nhập'],
+      ...(items || []).map((it, idx) => [
+        idx + 1,
+        it.product_sku || '',
+        it.product_name || '',
+        it.unit || '',
+        Number(it.quantity) || 0,
+        Number(it.unit_price) || 0,
+        Number(it.tax_rate) || 0,
+        Number(it.total_price) || 0,
+        Number(it.import_cost) || 0
+      ]),
+      [],
+      ['', '', 'Tổng số lượng', '', totalQty, '', 'Tiền hàng chưa thuế', totalBeforeTax, ''],
+      ['', '', '', '', '', '', 'Thuế GTGT', totalTax, ''],
+      ['', '', '', '', '', '', 'Tổng thanh toán', totalWithTax || Number(receipt.total_amount || 0), '']
+    ];
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 18 },
+      { wch: 38 },
+      { wch: 10 },
+      { wch: 12 },
+      { wch: 14 },
+      { wch: 11 },
+      { wch: 16 },
+      { wch: 16 }
+    ];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Phieu_Nhap_Kho');
+    const safeCode = String(receipt.receipt_code || id).replace(/[\\\/:*?"<>|]/g, '_');
+    const fileName = `Phieu_Nhap_Kho_${safeCode}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+    showToast(`<i class="fa-solid fa-circle-check"></i> Đã xuất file <strong>${escapeHtml(fileName)}</strong>`, 'success');
+  } catch (err) {
+    console.error('Lỗi export phiếu nhập kho:', err);
+    showToast(`<i class="fa-solid fa-xmark"></i> Lỗi xuất phiếu: ${err.message}`, 'error');
+  }
+}
+
+async function exportInventoryReceiptsExcel(useFilterOrSelection = true) {
+  if (typeof XLSX === 'undefined') {
+    showToast('<i class="fa-solid fa-xmark"></i> Thư viện xuất Excel chưa tải xong!', 'error');
+    return;
+  }
+
+  let idsToExport = [];
+  if (useFilterOrSelection) {
+    if (Array.isArray(selectedInventoryIds) && selectedInventoryIds.length > 0) {
+      idsToExport = [...selectedInventoryIds];
+    } else {
+      const filtered = getFilteredInventoryReceipts();
+      if (filtered.length === 0) {
+        showToast('<i class="fa-solid fa-triangle-exclamation"></i> Không có phiếu nhập kho nào phù hợp để xuất.', 'error');
+        return;
+      }
+      idsToExport = filtered.map(r => r.id);
+    }
+  }
+
+  showToast('<i class="fa-solid fa-spinner fa-spin"></i> Đang chuẩn bị dữ liệu phiếu nhập kho...', 'info');
+
+  try {
+    const res = await adminFetch('/api/admin/inventory/receipts/export-data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: idsToExport })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.ok || !Array.isArray(data.receipts)) {
+      throw new Error(data.message || 'Không lấy được dữ liệu phiếu nhập kho.');
+    }
+
+    const receipts = data.receipts;
+    if (receipts.length === 0) {
+      showToast('<i class="fa-solid fa-triangle-exclamation"></i> Chưa có phiếu nhập kho nào trong hệ thống.', 'error');
+      return;
+    }
+
+    const summaryRows = receipts.map((r, idx) => {
+      const totalQty = (r.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+      return {
+        'STT': idx + 1,
+        'Mã chứng từ': r.receipt_code || '',
+        'Ngày nhập': r.import_date || '',
+        'Nhà cung cấp': r.supplier_name || '',
+        'Kho nhập': r.warehouse_name || 'Kho chính',
+        'Số hóa đơn': r.invoice_number || '',
+        'Ký hiệu': r.serial_number || '',
+        'Mã số thuế': r.tax_code || '',
+        'Số mặt hàng': (r.items || []).length,
+        'Tổng số lượng': totalQty,
+        'Tổng tiền': Math.round(Number(r.total_amount || 0)),
+        'Ghi chú': r.note || ''
+      };
+    });
+
+    const detailRows = [];
+    let itemSeq = 1;
+    receipts.forEach(r => {
+      (r.items || []).forEach(it => {
+        detailRows.push({
+          'STT': itemSeq++,
+          'Mã chứng từ': r.receipt_code || '',
+          'Ngày nhập': r.import_date || '',
+          'Nhà cung cấp': r.supplier_name || '',
+          'Kho nhập': r.warehouse_name || 'Kho chính',
+          'Mã hàng hóa': it.product_sku || '',
+          'Tên hàng hóa': it.product_name || '',
+          'ĐVT': it.unit || '',
+          'Số lượng': Number(it.quantity) || 0,
+          'Đơn giá': Number(it.unit_price) || 0,
+          'Thuế (%)': Number(it.tax_rate) || 0,
+          'Thành tiền': Number(it.total_price) || 0,
+          'Giá vốn nhập': Number(it.import_cost) || 0
+        });
+      });
+    });
+
+    const wb = XLSX.utils.book_new();
+    const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+    wsSummary['!cols'] = [
+      { wch: 6 }, { wch: 18 }, { wch: 13 }, { wch: 30 }, { wch: 16 },
+      { wch: 14 }, { wch: 14 }, { wch: 15 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 30 }
+    ];
+    XLSX.utils.book_append_sheet(wb, wsSummary, 'Tong_Hop_Phieu_Nhap');
+
+    if (detailRows.length > 0) {
+      const wsDetails = XLSX.utils.json_to_sheet(detailRows);
+      wsDetails['!cols'] = [
+        { wch: 6 }, { wch: 18 }, { wch: 13 }, { wch: 28 }, { wch: 14 },
+        { wch: 18 }, { wch: 36 }, { wch: 10 }, { wch: 11 }, { wch: 14 }, { wch: 10 }, { wch: 15 }, { wch: 15 }
+      ];
+      XLSX.utils.book_append_sheet(wb, wsDetails, 'Chi_Tiet_Mat_Hang');
+    }
+
+    const now = new Date();
+    const dateTag = `${String(now.getDate()).padStart(2, '0')}${String(now.getMonth() + 1).padStart(2, '0')}${now.getFullYear()}`;
+    const fileName = `Danh_Sach_Phieu_Nhap_Kho_${dateTag}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+    showToast(`<i class="fa-solid fa-circle-check"></i> Đã xuất ${receipts.length} phiếu nhập (${detailRows.length} dòng hàng) ra ${fileName}`, 'success');
+  } catch (err) {
+    console.error('Lỗi export danh sách phiếu nhập:', err);
+    showToast(`<i class="fa-solid fa-xmark"></i> Lỗi xuất phiếu nhập: ${err.message}`, 'error');
+  }
+}
+
 async function openInventoryReceiptDetail(id) {
   const detailBody = document.getElementById('inventoryReceiptDetailBody');
+  const exportBtn = document.getElementById('btnExportReceiptDetailExcel');
+  if (exportBtn) {
+    exportBtn.style.display = 'none';
+    exportBtn.onclick = null;
+  }
   detailBody.innerHTML = `
     <div class="text-center py-12 text-slate-400">
       <i class="fa-solid fa-circle-notch fa-spin text-2xl text-amber-500 mb-3 block"></i>
@@ -8054,6 +8253,10 @@ async function openInventoryReceiptDetail(id) {
     }
 
     const { receipt, items } = data;
+    if (exportBtn) {
+      exportBtn.style.display = 'inline-flex';
+      exportBtn.onclick = () => exportSingleStockReceiptExcel(id, { receipt, items });
+    }
     const fileDate = receipt.import_date || 'N/A';
     const systemDate = receipt.created_at ? new Date(receipt.created_at).toLocaleString('vi-VN') : 'N/A';
 
