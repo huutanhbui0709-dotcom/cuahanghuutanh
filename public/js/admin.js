@@ -3042,7 +3042,7 @@ function renderPagination(total, current, id, onPage) {
   el.innerHTML = html;
 }
 
-function renderAdminTable() {
+function getFilteredAdminProducts() {
   const q = document.getElementById('adminSearch')?.value || '';
   const typeFilter = document.getElementById('adminTypeFilter')?.value || '';
   const statusFilter = document.getElementById('adminStatusFilter')?.value || '';
@@ -3050,7 +3050,7 @@ function renderAdminTable() {
   const imageFilter = document.getElementById('adminImageFilter')?.value || '';
   const upsellFilter = document.getElementById('adminUpsellFilter')?.value || '';
 
-  let list = products.filter(p => {
+  return (products || []).filter(p => {
     if (q && !matchProductSearch(p, q)) return false;
     if (typeFilter && p.loai !== typeFilter) return false;
     if (statusFilter && (p.trangthai || 'Đang theo dõi') !== statusFilter) return false;
@@ -3063,6 +3063,10 @@ function renderAdminTable() {
     if (upsellFilter === 'no' && p.enableUpsell !== false) return false;
     return true;
   });
+}
+
+function renderAdminTable() {
+  const list = getFilteredAdminProducts();
 
   const total = list.length;
   const pages = Math.ceil(total / ITEMS_PER_PAGE);
@@ -6557,6 +6561,61 @@ async function saveNewSupplierToSystem(btn, index) {
     btn.removeAttribute('disabled');
     btn.innerHTML = originalHTML;
   }
+}
+
+function exportProductsExcel(onlyFiltered = false) {
+  if (typeof XLSX === 'undefined') {
+    showToast('<i class="fa-solid fa-xmark"></i> Thư viện xuất Excel chưa tải xong!', 'error');
+    return;
+  }
+
+  const list = onlyFiltered ? getFilteredAdminProducts() : (products || []);
+  if (!list || list.length === 0) {
+    showToast('<i class="fa-solid fa-triangle-exclamation"></i> Không có sản phẩm nào để xuất Excel.', 'error');
+    return;
+  }
+
+  const wsData = list.map((p, index) => ({
+    'STT': index + 1,
+    'Mã hàng hóa': p.ma || '',
+    'Tên hàng hóa': p.ten || '',
+    'Tên thay thế': p.display_name || '',
+    'Giá vốn': Math.round(parseFloat(p.cost_price) || 0),
+    'Giá bán': Math.round(parseFloat(p.gia) || 0),
+    'Đơn vị tính': p.donvi || '',
+    'Loại/Nhóm hàng hóa': p.loai || 'Hàng hóa thường',
+    'Trạng thái': p.trangthai || 'Đang theo dõi',
+    'Tồn kho': parseFloat(p.stock) || 0,
+    'Bán chạy': p.isBestSeller ? 'Có' : 'Không',
+    'Link ảnh': p.image || ''
+  }));
+
+  const ws = XLSX.utils.json_to_sheet(wsData);
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 18 },
+    { wch: 38 },
+    { wch: 34 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 20 },
+    { wch: 16 },
+    { wch: 10 },
+    { wch: 10 },
+    { wch: 45 }
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'San_Pham');
+  const now = new Date();
+  const dateTag = `${String(now.getDate()).padStart(2, '0')}${String(now.getMonth() + 1).padStart(2, '0')}${now.getFullYear()}`;
+  const fileName = onlyFiltered && list.length < (products || []).length
+    ? `Danh_Sach_San_Pham_Loc_${dateTag}.xlsx`
+    : `Danh_Sach_San_Pham_${dateTag}.xlsx`;
+
+  XLSX.writeFile(wb, fileName);
+  showToast(`<i class="fa-solid fa-circle-check"></i> Đã xuất ${list.length} sản phẩm ra file ${fileName}`, 'success');
 }
 
 function exportNoImageProductsExcel() {

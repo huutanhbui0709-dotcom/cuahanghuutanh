@@ -713,7 +713,12 @@
                   </div>
                 </div>
 
-                <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+                <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0 flex-wrap">
+                  <button
+                    class="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 rounded-xl font-bold text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    onclick="exportProductsExcel(true)" title="Xuất danh sách sản phẩm ra Excel">
+                    <i class="fa-solid fa-file-export"></i> <span>Xuất Excel SP</span>
+                  </button>
                   <button
                     class="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 rounded-xl font-bold text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer"
                     onclick="exportNoImageProductsExcel()" title="Xuất Excel SP chưa ảnh">
@@ -794,6 +799,18 @@
                 <input type="file" id="fileInput" accept=".xlsx,.xls" style="display: none"
                   onchange="handleFileUpload(event)" />
                 <div id="uploadResult" class="mt-3"></div>
+
+                <div
+                  class="mt-4 p-3.5 bg-emerald-50/80 rounded-xl border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3 flex-wrap">
+                  <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-file-export text-emerald-600"></i>
+                    <span><strong>Export sản phẩm:</strong> Xuất toàn bộ thông tin SP ra Excel (dùng để sửa & Import lại).</span>
+                  </div>
+                  <button type="button" onclick="exportProductsExcel(false)"
+                    class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shadow-xs transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-download"></i> Export Excel SP
+                  </button>
+                </div>
               </div>
 
               <!-- Images Folder Import -->
@@ -3118,7 +3135,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <script src="js/admin.js?v=7.5"></script>
+  <script src="js/admin.js?v=7.6"></script>
 </body>
 
 </html>
