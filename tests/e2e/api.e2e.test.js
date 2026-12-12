@@ -7,6 +7,7 @@ const path = require('path');
 const XLSX = require('xlsx');
 const ExcelJS = require('exceljs');
 const { startIsolatedServer, ROOT_DIR } = require('./helpers/test-server');
+const { resolveReceiptCodeForInvoice } = require('../../lib/receipt-code');
 
 let srv;
 
@@ -398,6 +399,59 @@ test('TS-06: Stock receipt save, stock/cost update, duplicate DDMMYY suffix, and
       body: JSON.stringify({ invoiceData: inv1 }),
     });
     assert.equal(rDup.status, 409);
+  });
+
+  await t.test('E2E-06.3: Same invoice 12631C26THA is still detected as duplicate even when taxCode flips between Mã CQT and MST', async () => {
+    const baseInv = {
+      serial: '1C26THA',
+      invoiceNumber: '1263',
+      invoiceDate: { date: 8, month: 10, year: 2026 },
+      sellerName: 'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ THIẾT BỊ ĐIỆN QUỐC HÙNG',
+      taxCode: '004628A7F6A3514F86B18BE5801A2F77DB',
+      products: [
+        { name: 'Ổ cắm wide có màn che WEV1081SW', unit: 'Cái', quantity: 60, price: 23600, amount: 1416000, taxPercent: 8 },
+        { name: 'Công tắc B wide WEV5001Sw', unit: 'Cái', quantity: 50, price: 12900, amount: 645000, taxPercent: 8 },
+        { name: 'Mặt dùng cho 3 thiết bị wide WEV68030SW', unit: 'Cái', quantity: 32, price: 10335, amount: 330720, taxPercent: 8 },
+      ],
+    };
+
+    // Lưu lần đầu với Mã CQT (004628A7F6A3514F86B18BE5801A2F77DB)
+    const rFirst = await fetch(`${srv.baseUrl}/api/admin/inventory/save-from-invoice`, {
+      method: 'POST',
+      headers: jsonAuthHeaders(),
+      body: JSON.stringify({ invoiceData: baseInv }),
+    });
+    assert.equal(rFirst.status, 200);
+    const dFirst = await rFirst.json();
+    assert.equal(dFirst.receipt_code, '12631C26THA');
+
+    // Lần sau AI trả MST (1801636399) thay vì Mã CQT -> vẫn phải nhận diện ĐÃ TỒN TẠI (409), KHÔNG đổi thành 12631C26THA081026
+    const invWithMst = { ...baseInv, taxCode: '1801636399' };
+    const rAgain = await fetch(`${srv.baseUrl}/api/admin/inventory/save-from-invoice`, {
+      method: 'POST',
+      headers: jsonAuthHeaders(),
+      body: JSON.stringify({ invoiceData: invWithMst }),
+    });
+    assert.equal(rAgain.status, 409);
+    const dAgain = await rAgain.json();
+    assert.equal(dAgain.isDuplicate, true);
+    assert.equal(dAgain.receipt_code, '12631C26THA');
+
+    // Kiểm tra ngược lại & khi cả 2 cùng là MST khác nhau -> khác hóa đơn thì vẫn nối DDMMYY
+    const existingMst = [{
+      id: 99,
+      receipt_code: '12631C26THA',
+      import_date: '08/10/2026',
+      supplier_name: 'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ THIẾT BỊ ĐIỆN QUỐC HÙNG',
+      total_amount: 2583058,
+      invoice_number: '1263',
+      serial_number: '1C26THA',
+      tax_code: '1801636399',
+      item_count: 3,
+    }];
+    assert.equal(resolveReceiptCodeForInvoice(baseInv, existingMst).isDuplicate, true);
+    assert.equal(resolveReceiptCodeForInvoice({ ...baseInv, taxCode: '1809999999' }, existingMst).isDuplicate, false);
+    assert.equal(resolveReceiptCodeForInvoice({ ...baseInv, taxCode: '1809999999' }, existingMst).resolvedDocumentNumber, '12631C26THA081026');
   });
 
   await t.test('E2E-06.5: Export stock receipts API returns full receipt + items payload', async () => {

@@ -379,15 +379,29 @@ test('TS-04 & TS-05 (Admin UI): Login, Dashboard quarterly tabs, locked original
   await typeClearBtn.click();
   assert.equal(await page.inputValue('#productTypeSearch'), '');
 
-  // Regression: Kiểm tra calculateSimilarity & compactName hoạt động trên client admin (hết undefined)
-  const simChecks = await page.evaluate(() => ({
-    simExact: calculateSimilarity('Cong Ty An Phat', 'cong ty an phat'),
-    simFuzzy: calculateSimilarity('Màn phủ 1m x 100m', 'Màn phủ 1m x 100m loại 1'),
-    compactMatch: compactName('Màn phủ 1m x 100m') === compactName('màn phủ 1mx100m'),
-  }));
+  // Regression: Kiểm tra calculateSimilarity & compactName hoạt động trên client admin + không khớp nhầm NCC khác nhau
+  const simChecks = await page.evaluate(() => {
+    const prevSuppliers = suppliers;
+    suppliers = [
+      { code: 'NCCTANQUOCTRUNG', name: 'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ MTV TÂN QUỐC TRUNG', tax_code: '' },
+      { code: 'NCCANPHAT', name: 'CÔNG TY TNHH THIẾT BỊ ĐIỆN AN PHÁT', tax_code: '1801234567' },
+    ];
+    const falseSup = checkIfSupplierExistsClient('CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ THIẾT BỊ ĐIỆN QUỐC HÙNG', '1801636399');
+    const trueSup = checkIfSupplierExistsClient('Cty TNHH Thiết Bị Điện An Phát', '');
+    suppliers = prevSuppliers;
+    return {
+      simExact: calculateSimilarity('Cong Ty An Phat', 'cong ty an phat'),
+      simFuzzy: calculateSimilarity('Màn phủ 1m x 100m', 'Màn phủ 1m x 100m loại 1'),
+      compactMatch: compactName('Màn phủ 1m x 100m') === compactName('màn phủ 1mx100m'),
+      falseSupMatched: !!falseSup,
+      trueSupCode: trueSup ? trueSup.code : null,
+    };
+  });
   assert.equal(simChecks.simExact, 1);
   assert.ok(simChecks.simFuzzy > 0.6);
   assert.equal(simChecks.compactMatch, true);
+  assert.equal(simChecks.falseSupMatched, false, 'Different TM DV company names must not false-match');
+  assert.equal(simChecks.trueSupCode, 'NCCANPHAT');
 
   // Kiểm tra Export Sản phẩm ra Excel + duyệt qua tất cả các Tab Quản trị còn lại không lỗi JS/HTTP
   const hasXlsx = await page.evaluate(() => typeof XLSX !== 'undefined');

@@ -287,14 +287,21 @@ function compactName(str) {
 
 function cleanTaxCode(tax) {
   if (!tax) return '';
-  return String(tax).replace(/\D/g, '');
+  const s = String(tax).trim();
+  if (/[A-Za-z]/.test(s)) return ''; // Bỏ qua Mã CQT dạng hex, chỉ giữ MST số
+  const digits = s.replace(/\D/g, '');
+  return (digits.length >= 10 && digits.length <= 14) ? digits : '';
 }
 
 function cleanCompanyName(name) {
   if (!name) return '';
-  return String(name).toLowerCase()
-    .replace(/\b(công ty|cty|tnhh|cổ phần|cp|mtv|một thành viên|1tv|2tv|hai thành viên|trách nhiệm hữu hạn|doanh nghiệp tư nhân|dntn|hộ kinh doanh|hkd|tmdv|tm & dv|thương mại|dịch vụ|sản xuất|sx|xnk|xuất nhập khẩu)\b/gi, '')
-    .replace(/[.,\-_/\\()&]/g, ' ')
+  return String(name)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\b(cong ty|cty|tnhh|co phan|cp|mtv|mot thanh vien|1tv|2tv|hai thanh vien|trach nhiem huu han|doanh nghiep tu nhan|dntn|ho kinh doanh|hkd|thuong mai|dich vu|tm dv|tmdv|san xuat|sx|xuat nhap khau|xnk)\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -410,17 +417,18 @@ function matchInvoiceProductsAndSuppliers(inv, systemProducts, systemSuppliers) 
       if (sellerLower === supName) return true;
       if (sellerLower.length >= 6 && (sellerLower.includes(supName) || supName.includes(sellerLower))) return true;
 
-      // 3. Tên sau khi loại bỏ tiền tố/hậu tố công ty (CTY, TNHH, CP...)
+      // 3. Tên sau khi chuẩn hóa (loại bỏ Cty, TNHH, TM, DV...)
       const supClean = cleanCompanyName(supName);
       if (sellerClean && supClean) {
         if (sellerClean === supClean) return true;
-        if (sellerClean.length >= 4 && (sellerClean.includes(supClean) || supClean.includes(sellerClean))) return true;
+        if (sellerClean.length >= 4 && supClean.length >= 4 && (sellerClean.includes(supClean) || supClean.includes(sellerClean))) return true;
         if (calculateSimilarity(sellerClean, supClean) >= 0.75) return true;
+        return false;
       }
 
-      // 4. Độ tương đồng Levenshtein trên tên gốc
+      // 4. Fallback khi tên sau chuẩn hóa bị rỗng (tên toàn từ chung)
       const sim = calculateSimilarity(sellerLower, supName);
-      return sim >= 0.75;
+      return sim >= 0.85;
     });
 
     if (matchedSup) {
