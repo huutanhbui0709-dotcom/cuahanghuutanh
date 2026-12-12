@@ -117,7 +117,7 @@
     }
   </style>
   <!-- Tailwind CSS tĩnh (đặt cuối head để giữ nguyên thứ tự cascade giống Play CDN) -->
-  <link rel="stylesheet" href="css/tailwind.min.css?v=1.0" />
+  <link rel="stylesheet" href="css/tailwind.min.css?v=1.1" />
 </head>
 
 <body class="bg-slate-100 text-slate-800 antialiased font-sans min-h-screen flex flex-col">
@@ -3103,10 +3103,10 @@
       </button>
 
       <!-- Danger/Warning Badge with Pulsing Halo -->
-      <div
+      <div id="delConfirmHaloOuter"
         class="relative w-16 h-16 rounded-full bg-rose-50 dark:bg-rose-950/50 flex items-center justify-center mb-4 flex-shrink-0">
-        <div class="absolute inset-0 rounded-full bg-rose-500/20 animate-ping"></div>
-        <div
+        <div id="delConfirmHaloPing" class="absolute inset-0 rounded-full bg-rose-500/20 animate-ping"></div>
+        <div id="delConfirmBadge"
           class="relative w-12 h-12 rounded-full bg-rose-100 dark:bg-rose-900/60 flex items-center justify-center text-rose-600 dark:text-rose-400 text-xl font-bold">
           <i id="delConfirmIcon" class="fa-solid fa-trash-can"></i>
         </div>
@@ -3137,7 +3137,7 @@
         </button>
         <button type="button" id="delConfirmActionBtn" onclick="closeDeleteConfirmModal(true)"
           class="flex-1 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-lg shadow-rose-600/25 transition flex items-center justify-center gap-2 cursor-pointer">
-          <i class="fa-solid fa-trash-can text-xs"></i>
+          <i id="delConfirmBtnIcon" class="fa-solid fa-trash-can text-xs"></i>
           <span id="delConfirmBtnText">Xác nhận xoá</span>
         </button>
       </div>
@@ -3145,7 +3145,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <script src="js/admin.js?v=8.0"></script>
+  <script src="js/admin.js?v=8.2"></script>
 </body>
 
 </html>

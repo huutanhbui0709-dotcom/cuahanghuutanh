@@ -411,6 +411,117 @@ test('TS-04 & TS-05 (Admin UI): Login, Dashboard quarterly tabs, locked original
     await page.waitForSelector(tabSelector, { state: 'visible', timeout: 5000 });
   }
 
+  // Regression: Sửa đơn hàng & Tạo đơn mới từ đơn cũ phải hiển thị ảnh SP từ danh mục dù đơn lưu trong DB không có trường image
+  const imgOrderRes = await page.evaluate(async () => {
+    const r = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-device-id': 'e2e-edit-img', 'x-visitor-id': 'e2e-edit-img' },
+      body: JSON.stringify({
+        customer: 'Khách Test Ảnh Sửa Đơn',
+        phone: '0912345679',
+        address: 'Thốt Nốt, Cần Thơ',
+        items: [{ ma: 'TL-SAMSUNG-25M', qty: 1 }],
+      }),
+    });
+    return r.json();
+  });
+  assert.equal(imgOrderRes.ok, true);
+  assert.equal(imgOrderRes.order.items[0].image, undefined, 'Saved order item has no stored image');
+
+  await page.click('.admin-sidebar-item[title="Đơn hàng"]');
+  await page.waitForSelector('#tab-orders', { state: 'visible' });
+  await page.evaluate(async (oid) => {
+    await loadOrders();
+    editPendingOrder(oid);
+  }, imgOrderRes.order.id);
+  await page.waitForSelector('#orderCreateModal.open', { timeout: 5000 });
+  await page.waitForFunction(() => {
+    const img = document.querySelector('#oc_itemsTableBody img');
+    return img && img.complete && img.naturalWidth > 0;
+  }, { timeout: 5000 });
+  const editCartImgSrc = await page.locator('#oc_itemsTableBody img').first().getAttribute('src');
+  assert.match(editCartImgSrc || '', /\/img\/logo\.png/);
+
+  await page.evaluate((oid) => {
+    closeModal('orderCreateModal');
+    createOrderFromExisting(oid);
+  }, imgOrderRes.order.id);
+  await page.waitForSelector('#orderCreateModal.open', { timeout: 5000 });
+  const cloneCartImgSrc = await page.locator('#oc_itemsTableBody img').first().getAttribute('src');
+  assert.match(cloneCartImgSrc || '', /\/img\/logo\.png/);
+  await page.evaluate(() => closeModal('orderCreateModal'));
+
+  // Regression: Xuất Excel nhập kho khi hóa đơn đã tồn tại dùng popup Stitch (KHÔNG dùng native confirm)
+  let nativeDialogCount = 0;
+  page.on('dialog', async (d) => {
+    nativeDialogCount++;
+    await d.dismiss();
+  });
+
+  let exportApiCalls = 0;
+  await page.route('**/api/tools/export-inventory', async (route) => {
+    exportApiCalls++;
+    await route.continue();
+  });
+
+  await page.click('.admin-sidebar-item[title="Công cụ"]');
+  await page.waitForSelector('#tab-tools', { state: 'visible' });
+  await page.evaluate(() => {
+    parsedInvoicesList = [{
+      serial: '1C26THA',
+      invoiceNumber: '1263',
+      invoiceDate: '08/10/2026',
+      sellerName: 'CÔNG TY TNHH THIẾT BỊ ĐIỆN AN PHÁT',
+      taxCode: '1801234567',
+      isDuplicateInInventory: true,
+      duplicateReceipt: {
+        receipt_code: '12631C26THA',
+        import_date: '08/10/2026',
+        total_amount: 2583058,
+      },
+      products: [{
+        code: 'CB-PANA-2P40A',
+        name: 'Cau dao tep chong giat Panasonic 2P 40A',
+        unit: 'Cái',
+        quantity: 1,
+        unitPrice: 430000,
+        taxPercent: 0,
+        amount: 430000,
+      }],
+    }];
+    exportSingleInvoiceExcel(0);
+  });
+
+  await page.waitForSelector('#deleteConfirmModal.opacity-100', { timeout: 5000 });
+  const warnPopup = await page.evaluate(() => ({
+    title: document.getElementById('delConfirmTitle')?.textContent?.trim(),
+    target: document.getElementById('delConfirmTargetName')?.textContent?.trim(),
+    btnText: document.getElementById('delConfirmBtnText')?.textContent?.trim(),
+    badgeClass: document.getElementById('delConfirmBadge')?.className || '',
+    btnClass: document.getElementById('delConfirmActionBtn')?.className || '',
+  }));
+  assert.equal(nativeDialogCount, 0, 'Must NOT trigger native browser window.confirm popup');
+  assert.equal(warnPopup.title, 'Hóa đơn đã tồn tại trong Kho');
+  assert.match(warnPopup.target || '', /12631C26THA/);
+  assert.equal(warnPopup.btnText, 'Tiếp tục xuất Excel');
+  assert.match(warnPopup.badgeClass, /bg-amber-100/);
+  assert.match(warnPopup.btnClass, /bg-amber-500/);
+
+  // Bấm Hủy -> đóng modal, không xuất file
+  await page.click('#delConfirmCancelBtn');
+  await page.waitForFunction(() => !document.getElementById('deleteConfirmModal')?.classList.contains('opacity-100'));
+  assert.equal(exportApiCalls, 0);
+
+  // Mở lại & bấm Tiếp tục xuất Excel -> tải file .xlsx thật
+  const dupDownloadPromise = page.waitForEvent('download', { timeout: 10000 });
+  await page.evaluate(() => { exportSingleInvoiceExcel(0); });
+  await page.waitForSelector('#deleteConfirmModal.opacity-100', { timeout: 5000 });
+  await page.click('#delConfirmActionBtn');
+  const dupDownload = await dupDownloadPromise;
+  assert.match(dupDownload.suggestedFilename(), /^Phieu_Nhap_Kho_.*\.xlsx$/);
+  assert.equal(exportApiCalls, 1);
+  assert.equal(nativeDialogCount, 0);
+
   assert.deepEqual(errors, [], `Unexpected admin UI errors: ${errors.join('; ')}`);
   await context.close();
 });

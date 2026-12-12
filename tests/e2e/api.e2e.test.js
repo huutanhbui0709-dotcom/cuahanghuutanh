@@ -42,7 +42,7 @@ test('TS-01: Static assets, Edge CDN cache headers, and strict public/admin isol
     assert.match(cc, /s-maxage=3600/);
     assert.match(cc, /stale-while-revalidate=86400/);
     assert.equal(rHome.headers.get('pragma'), null);
-    assert.ok(html.includes('css/tailwind.min.css?v=1.0'));
+    assert.match(html, /css\/tailwind\.min\.css(\?v=[\d.]+)?/);
     assert.ok(!html.includes('cdn.tailwindcss.com'), 'Must not load Tailwind Play CDN');
     assert.ok(!html.includes('xfbml.customerchat.js'), 'Must not load deprecated FB Customer Chat SDK');
 
@@ -136,7 +136,7 @@ test('TS-04: Admin page, login/logout session flow, and authenticated admin sett
     const html = await r.text();
     assert.equal(r.status, 200);
     assert.match(r.headers.get('cache-control') || '', /no-store/);
-    assert.ok(html.includes('css/tailwind.min.css?v=1.0'));
+    assert.match(html, /css\/tailwind\.min\.css(\?v=[\d.]+)?/);
     assert.ok(!html.includes('cdn.tailwindcss.com'));
 
     const rMe = await fetch(`${srv.baseUrl}/api/admin/me`);

@@ -128,13 +128,38 @@ function closeModal(id) {
 // ==============================
 let _deleteConfirmResolver = null;
 
+const CONFIRM_MODAL_VARIANTS = {
+  danger: {
+    haloOuter: 'relative w-16 h-16 rounded-full bg-rose-50 dark:bg-rose-950/50 flex items-center justify-center mb-4 flex-shrink-0',
+    haloPing: 'absolute inset-0 rounded-full bg-rose-500/20 animate-ping',
+    badge: 'relative w-12 h-12 rounded-full bg-rose-100 dark:bg-rose-900/60 flex items-center justify-center text-rose-600 dark:text-rose-400 text-xl font-bold',
+    targetBox: 'w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60 rounded-xl px-4 py-2.5 mb-3 text-center',
+    targetName: 'font-bold text-slate-800 dark:text-slate-100 text-sm break-words',
+    actionBtn: 'flex-1 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-lg shadow-rose-600/25 transition flex items-center justify-center gap-2 cursor-pointer',
+    defaultIcon: 'fa-trash-can',
+    defaultActionIcon: 'fa-trash-can'
+  },
+  warning: {
+    haloOuter: 'relative w-16 h-16 rounded-full bg-amber-50 dark:bg-amber-950/50 flex items-center justify-center mb-4 flex-shrink-0',
+    haloPing: 'absolute inset-0 rounded-full bg-amber-500/20 animate-ping',
+    badge: 'relative w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-900/60 flex items-center justify-center text-amber-600 dark:text-amber-400 text-xl font-bold',
+    targetBox: 'w-full bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/90 dark:border-amber-800/60 rounded-xl px-4 py-2.5 mb-3 text-center',
+    targetName: 'font-bold text-amber-900 dark:text-amber-200 text-xs sm:text-sm break-words',
+    actionBtn: 'flex-1 py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg shadow-amber-500/25 transition flex items-center justify-center gap-2 cursor-pointer',
+    defaultIcon: 'fa-triangle-exclamation',
+    defaultActionIcon: 'fa-check'
+  }
+};
+
 function showDeleteConfirmModal({
   title = 'Xác nhận xoá vĩnh viễn',
   target = '',
   desc = 'Bạn có chắc chắn muốn thực hiện thao tác này? Dữ liệu sẽ bị xóa vĩnh viễn và không thể hoàn tác.',
   confirmText = 'Xác nhận xoá',
   cancelText = 'Hủy bỏ',
-  icon = 'fa-trash-can'
+  icon = '',
+  actionIcon = '',
+  variant = 'danger'
 } = {}) {
   return new Promise((resolve) => {
     if (_deleteConfirmResolver) {
@@ -151,6 +176,11 @@ function showDeleteConfirmModal({
     const confirmBtnText = document.getElementById('delConfirmBtnText');
     const cancelBtn = document.getElementById('delConfirmCancelBtn');
     const iconEl = document.getElementById('delConfirmIcon');
+    const haloOuter = document.getElementById('delConfirmHaloOuter');
+    const haloPing = document.getElementById('delConfirmHaloPing');
+    const badgeEl = document.getElementById('delConfirmBadge');
+    const actionBtn = document.getElementById('delConfirmActionBtn');
+    const btnIconEl = document.getElementById('delConfirmBtnIcon');
 
     if (!modal) {
       const promptText = `${title}${target ? `\n[ ${target} ]` : ''}\n${desc}`;
@@ -159,19 +189,31 @@ function showDeleteConfirmModal({
       return;
     }
 
+    const theme = CONFIRM_MODAL_VARIANTS[variant] || CONFIRM_MODAL_VARIANTS.danger;
+    const resolvedIcon = icon || theme.defaultIcon;
+    const resolvedActionIcon = actionIcon || resolvedIcon || theme.defaultActionIcon;
+
+    if (haloOuter) haloOuter.className = theme.haloOuter;
+    if (haloPing) haloPing.className = theme.haloPing;
+    if (badgeEl) badgeEl.className = theme.badge;
+    if (actionBtn) actionBtn.className = theme.actionBtn;
+
     if (titleEl) titleEl.textContent = title;
     if (targetEl && target) {
       targetEl.textContent = target;
-      targetBox?.classList.remove('hidden');
-    } else {
-      targetBox?.classList.add('hidden');
+      targetEl.className = theme.targetName;
+      if (targetBox) {
+        targetBox.className = theme.targetBox;
+        targetBox.classList.remove('hidden');
+      }
+    } else if (targetBox) {
+      targetBox.className = `${theme.targetBox} hidden`;
     }
     if (descEl) descEl.textContent = desc;
     if (confirmBtnText) confirmBtnText.textContent = confirmText;
     if (cancelBtn) cancelBtn.textContent = cancelText;
-    if (iconEl) {
-      iconEl.className = `fa-solid ${icon}`;
-    }
+    if (iconEl) iconEl.className = `fa-solid ${resolvedIcon}`;
+    if (btnIconEl) btnIconEl.className = `fa-solid ${resolvedActionIcon} text-xs`;
 
     modal.classList.remove('opacity-0', 'pointer-events-none');
     modal.classList.add('opacity-100');
@@ -6285,9 +6327,16 @@ async function exportSingleInvoiceExcel(index) {
       dup.import_date ? `Ngày: ${dup.import_date}` : '',
       dup.total_amount ? `Tổng: ${Number(dup.total_amount).toLocaleString('vi-VN')}đ` : '',
     ].filter(Boolean).join(' · ');
-    const proceed = window.confirm(
-      `Hóa đơn này đã tồn tại trong Kho hàng (${dupDesc}).\n\nBạn có chắc chắn muốn tiếp tục xuất file Excel nhập kho không?`
-    );
+    const proceed = await showDeleteConfirmModal({
+      variant: 'warning',
+      title: 'Hóa đơn đã tồn tại trong Kho',
+      target: dupDesc || 'Trùng mã chứng từ đã lưu',
+      desc: 'Hóa đơn này đã được lưu trước đó trong Kho hàng. Bạn có chắc chắn muốn tiếp tục xuất file Excel nhập kho không?',
+      confirmText: 'Tiếp tục xuất Excel',
+      cancelText: 'Hủy bỏ',
+      icon: 'fa-triangle-exclamation',
+      actionIcon: 'fa-file-excel'
+    });
     if (!proceed) return;
   }
 
@@ -8675,6 +8724,39 @@ let ocCatalogPage = 1;
 const ocCatalogPageSize = 12;
 let viewMode = 'grid';
 
+function findProductForOrderItem(item) {
+  if (!item || !Array.isArray(products) || products.length === 0) return null;
+  const rawCode = String(item.ma || item.sku || item.productId || '').trim();
+  if (!rawCode) return null;
+
+  const exact = products.find(p => String(p.ma || '').trim() === rawCode);
+  if (exact) return exact;
+
+  const lower = rawCode.toLowerCase();
+  const ci = products.find(p => String(p.ma || '').trim().toLowerCase() === lower);
+  if (ci) return ci;
+
+  const norm = typeof normalizeCode === 'function' ? normalizeCode(rawCode) : lower;
+  return products.find(p => (typeof normalizeCode === 'function' ? normalizeCode(p.ma) : String(p.ma || '').trim().toLowerCase()) === norm) || null;
+}
+
+function mapOrderItemsToManualCart(rawItems) {
+  return (rawItems || []).map(item => {
+    const liveProd = findProductForOrderItem(item);
+    const fallbackImg = (item.image && item.image !== '/img/placeholder.png') ? item.image : '';
+    return {
+      ma: item.ma || item.sku || item.productId,
+      ten: item.ten || item.name,
+      donvi: item.donvi || (liveProd && liveProd.donvi) || 'Cái',
+      qty: Number(item.qty !== undefined ? item.qty : item.quantity) || 1,
+      gia: Number(item.gia !== undefined ? item.gia : item.unitPrice) || 0,
+      image: (liveProd && liveProd.image) || fallbackImg,
+      updatedAt: (liveProd && liveProd.updatedAt) || item.updatedAt || '',
+      note: item.note || ''
+    };
+  });
+}
+
 function createOrderFromExisting(id) {
   const o = orders.find(x => x.id === id);
   if (!o) return;
@@ -8699,16 +8781,8 @@ function createOrderFromExisting(id) {
   document.getElementById('oc_shippingFee').value = o.shippingFee !== undefined ? o.shippingFee : (o.shipping !== undefined ? o.shipping : '0');
   document.getElementById('oc_status').value = 'Đã xác nhận';
 
-  // Pre-fill items from old order, preserving notes
-  manualOrderItems = (o.items || []).map(item => ({
-    ma: item.ma || item.sku || item.productId,
-    ten: item.ten || item.name,
-    donvi: item.donvi || 'Cái',
-    qty: Number(item.qty !== undefined ? item.qty : item.quantity) || 1,
-    gia: Number(item.gia !== undefined ? item.gia : item.unitPrice) || 0,
-    image: item.image,
-    note: item.note || ''
-  }));
+  // Pre-fill items from old order, preserving notes and resolving live product images
+  manualOrderItems = mapOrderItemsToManualCart(o.items);
 
   ocCatalogPage = 1;
 
@@ -8812,16 +8886,8 @@ function editPendingOrder(id) {
   document.getElementById('oc_shippingFee').value = o.shippingFee !== undefined ? o.shippingFee : (o.shipping !== undefined ? o.shipping : '0');
   document.getElementById('oc_status').value = o.status || 'Chờ xác nhận';
 
-  // Điền sản phẩm vào giỏ
-  manualOrderItems = (o.items || []).map(item => ({
-    ma: item.ma || item.sku || item.productId,
-    ten: item.ten || item.name,
-    donvi: item.donvi || 'Cái',
-    qty: Number(item.qty !== undefined ? item.qty : item.quantity) || 1,
-    gia: Number(item.gia !== undefined ? item.gia : item.unitPrice) || 0,
-    image: item.image,
-    note: item.note || ''
-  }));
+  // Điền sản phẩm vào giỏ và tự ánh xạ ảnh mới nhất từ danh mục sản phẩm
+  manualOrderItems = mapOrderItemsToManualCart(o.items);
 
   ocCatalogPage = 1;
 
@@ -9090,6 +9156,7 @@ function addProdToManualOrder(ma) {
       qty: 1,
       gia: product.gia || 0,
       image: product.image,
+      updatedAt: product.updatedAt || '',
       note: ''
     });
   }
@@ -9141,7 +9208,17 @@ function renderManualOrderItems() {
     return;
   }
 
-  tbody.innerHTML = manualOrderItems.map((item, idx) => `
+  tbody.innerHTML = manualOrderItems.map((item, idx) => {
+    const liveProd = findProductForOrderItem(item);
+    const imgTarget = (liveProd && liveProd.image)
+      ? liveProd
+      : ((item.image && item.image !== '/img/placeholder.png') ? item : null);
+    const imgUrl = imgTarget ? getProductImageUrl(imgTarget) : '';
+    const safeTen = escapeHtml(item.ten || '');
+    const safeMa = escapeHtml(item.ma || '');
+    const safeDonvi = escapeHtml(item.donvi || 'Cái');
+    const safeNote = escapeHtml(item.note || '');
+    return `
     <tr class="oc-table-row" style="border-bottom: 1px solid #e5e7eb; transition: background 0.15s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
       <!-- STT -->
       <td style="padding: 8px 4px; text-align: center; font-weight: 500; color: #64748b;">${idx + 1}</td>
@@ -9151,20 +9228,20 @@ function renderManualOrderItems() {
         <div style="display: flex; align-items: center; gap: 8px;">
           <!-- Thumbnail -->
           <div style="width: 36px; height: 36px; background: #f8fafc; border-radius: 6px; border: 1px solid #e5e7eb; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;">
-            ${item.image
-      ? `<img src="${getProductImageUrl(item)}" style="width: 100%; height: 100%; object-fit: contain; padding: 2px;" />`
+            ${imgUrl
+      ? `<img src="${escapeHtml(imgUrl)}" style="width: 100%; height: 100%; object-fit: contain; padding: 2px;" onerror="this.onerror=null;this.parentNode.innerHTML='<i class=\\'fa-solid fa-box text-slate-300\\'></i>';" />`
       : `<i class="fa-solid fa-box text-slate-300"></i>`
     }
           </div>
           <!-- Title & SKU -->
           <div style="min-width: 0; flex: 1;">
-            <div style="font-weight: 600; font-size: 0.8rem; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${item.ten}">${item.ten}</div>
-            <div style="font-size: 0.65rem; color: #64748b; font-family: monospace;">SKU: ${item.ma}</div>
+            <div style="font-weight: 600; font-size: 0.8rem; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${safeTen}">${safeTen}</div>
+            <div style="font-size: 0.65rem; color: #64748b; font-family: monospace;">SKU: ${safeMa}</div>
           </div>
         </div>
         
         <!-- Note Input under the name -->
-        <input type="text" value="${item.note || ''}"
+        <input type="text" value="${safeNote}"
                placeholder="Ghi chú sản phẩm (VD: Hàng loại A, giao gấp...)"
                oninput="updateManualOrderItemNote('${item.ma}', this.value)"
                style="height: 24px; font-size: 0.72rem; padding: 0 8px; background-color: rgba(249, 250, 251, 0.5); border: 1px dashed #d1d5db; border-radius: 4px; outline: none; transition: background-color 0.15s; width: 100%; margin-top: 4px;"
@@ -9173,7 +9250,7 @@ function renderManualOrderItems() {
       </td>
       
       <!-- ĐVT -->
-      <td style="padding: 8px 4px; text-align: center; color: #475569;">${item.donvi || 'Cái'}</td>
+      <td style="padding: 8px 4px; text-align: center; color: #475569;">${safeDonvi}</td>
       
       <!-- ĐƠN GIÁ (input field) -->
       <td style="padding: 8px 6px; text-align: right;">
@@ -9209,7 +9286,8 @@ function renderManualOrderItems() {
         </div>
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 
   calculateManualGrandTotal();
 }

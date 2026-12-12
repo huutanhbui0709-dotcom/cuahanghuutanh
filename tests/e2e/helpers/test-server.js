@@ -50,6 +50,7 @@ function createSeedData() {
         loai: 'Đồ điện',
         trangthai: 'Đang theo dõi',
         isBestSeller: true,
+        image: '/img/logo.png',
         updatedAt: 1700000002000,
       },
       {
