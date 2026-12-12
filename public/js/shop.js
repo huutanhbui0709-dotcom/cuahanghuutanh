@@ -136,6 +136,7 @@ function formatOrderDateTimeDisplay(str) {
     const month = d.getMonth() + 1;
     const year = d.getFullYear();
     const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
     const seconds = String(d.getSeconds()).padStart(2, '0');
     return `${day}/${month}/${year} | ${hours}:${minutes}:${seconds}`;
   }
@@ -2385,6 +2386,7 @@ document.addEventListener('keydown', function (e) {
   if (!overlay || !overlay.classList.contains('opacity-100')) return;
   if (e.key === 'ArrowLeft') stepFullScreenImage(-1);
   else if (e.key === 'ArrowRight') stepFullScreenImage(1);
+  else if (e.key === 'Escape') closeFullScreenImage();
 });
 
 // ==============================
@@ -2726,10 +2728,15 @@ async function performOrderLookup() {
         || (liveProd ? getProductDisplayName(liveProd) : '')
         || item.ten
         || item.ma;
+      const imgSrc = (item.image && item.image !== '/img/placeholder.png') ? item.image : '';
+      const fallbackIconHtml = `<span class="text-xl opacity-60">${getIcon(item.ten || displayName)}</span>`;
+      const thumbHtml = imgSrc
+        ? `<img src="${imgSrc}" alt="${escapeHtml(displayName)}" class="w-full h-full object-contain" onerror="this.onerror=null;this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="text-xl opacity-60" style="display:none">${getIcon(item.ten || displayName)}</span>`
+        : fallbackIconHtml;
       return `
       <div class="flex gap-3 py-3 border-b border-slate-200/80 dark:border-slate-800/80 last:border-0 items-start">
         <div class="w-14 h-14 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl flex items-center justify-center overflow-hidden flex-shrink-0 p-1 shadow-2xs">
-          <img src="${item.image}" alt="${escapeHtml(displayName)}" class="w-full h-full object-contain" onerror="this.src='/img/placeholder.png'">
+          ${thumbHtml}
         </div>
         <div class="flex-1 min-w-0">
           <h5 class="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(displayName)}</h5>

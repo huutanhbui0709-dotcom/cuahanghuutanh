@@ -4754,11 +4754,12 @@ function processExcelFile(file) {
         rows.push(itemPayload);
       }
 
-      const res = await fetch('/api/admin/products/import', {
+      const res = await adminFetch('/api/admin/products/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(rows),
       });
+      if (res.status === 401) return;
       const data = await res.json();
       if (!res.ok || !data.ok) {
         showUploadResult('error', '<i class="fa-solid fa-xmark"></i> ' + (data.message || 'Lỗi import'));
@@ -5585,6 +5586,37 @@ function syncNewProductsFromDOM(invIndex) {
     });
   }
   return newProducts;
+}
+
+function compactName(str) {
+  if (!str) return '';
+  return String(str).toLowerCase()
+    .replace(/[\s\-×x\/\.]/g, '')
+    .trim();
+}
+
+function calculateSimilarity(str1, str2) {
+  if (!str1 || !str2) return 0;
+  const s1 = String(str1).toLowerCase().trim();
+  const s2 = String(str2).toLowerCase().trim();
+  if (s1 === s2) return 1.0;
+  const track = Array(s2.length + 1).fill(null).map(() => Array(s1.length + 1).fill(null));
+  for (let i = 0; i <= s1.length; i += 1) track[0][i] = i;
+  for (let j = 0; j <= s2.length; j += 1) track[j][0] = j;
+  for (let j = 1; j <= s2.length; j += 1) {
+    for (let i = 1; i <= s1.length; i += 1) {
+      const indicator = s1[i - 1] === s2[j - 1] ? 0 : 1;
+      track[j][i] = Math.min(
+        track[j][i - 1] + 1,
+        track[j - 1][i] + 1,
+        track[j - 1][i - 1] + indicator
+      );
+    }
+  }
+  const distance = track[s2.length][s1.length];
+  const maxLength = Math.max(s1.length, s2.length);
+  if (maxLength === 0) return 1.0;
+  return (maxLength - distance) / maxLength;
 }
 
 function cleanTaxCodeClient(tax) {

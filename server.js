@@ -1118,7 +1118,7 @@ app.get('/api/orders/:id', async (req, res) => {
     return {
       ...item,
       display_name: (p && p.display_name && String(p.display_name).trim()) ? String(p.display_name).trim() : (item.display_name || ''),
-      image: p ? (p.image || '/img/placeholder.png') : '/img/placeholder.png'
+      image: p ? (p.image || '') : ''
     };
   });
 
@@ -3089,23 +3089,6 @@ function compactName(str) {
   return str.toLowerCase()
     .replace(/[\s\-×x\/\.]/g, '')
     .trim();
-}
-
-function parseCleanNumber(val) {
-  if (val === undefined || val === null) return 0;
-  if (typeof val === 'number') return val;
-  let str = String(val).replace(/[^0-9.,-]/g, '').trim();
-  const lastDot = str.lastIndexOf('.');
-  const lastComma = str.lastIndexOf(',');
-  if (lastComma > lastDot) {
-    str = str.replace(/\./g, '').replace(/,/g, '.');
-  } else if (lastDot > lastComma) {
-    str = str.replace(/,/g, '');
-  } else {
-    str = str.replace(/[.,]/g, '');
-  }
-  const num = parseFloat(str);
-  return isNaN(num) ? 0 : num;
 }
 
 app.post('/api/admin/inventory/save-from-invoice', requireAdmin, async (req, res) => {
