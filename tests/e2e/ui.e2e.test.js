@@ -330,6 +330,10 @@ test('TS-04 & TS-05 (Admin UI): Login, Dashboard quarterly tabs, locked original
   // Chuyển sang tab Sản phẩm & mở modal sửa SP ONG-BM-21 (chưa có display_name)
   await page.click('.admin-sidebar-item[title="Sản phẩm"]');
   await page.waitForSelector('#tab-products', { state: 'visible' });
+  const listHeaderText = await page.locator('#product-sub-tab-list').textContent();
+  assert.ok(!listHeaderText.includes('Xuất Excel SP'), 'Danh sách sản phẩm header must not show Xuất Excel SP button');
+  assert.ok(!listHeaderText.includes('Xuất SP chưa ảnh'), 'Danh sách sản phẩm header must not show Xuất SP chưa ảnh button');
+  assert.ok(listHeaderText.includes('Thêm sản phẩm'));
   await page.evaluate(() => openProductModal('ONG-BM-21'));
   await page.waitForSelector('#productModal.open', { timeout: 5000 });
 
@@ -424,6 +428,9 @@ test('TS-04 & TS-05 (Admin UI): Login, Dashboard quarterly tabs, locked original
     await page.click(`.admin-sidebar-item[title="${tabTitle}"]`);
     await page.waitForSelector(tabSelector, { state: 'visible', timeout: 5000 });
   }
+  const invHistoryText = await page.locator('#inventory-tab-history').textContent();
+  assert.ok(!invHistoryText.includes('Xuất Excel phiếu nhập'), 'Inventory history header must not show Xuất Excel phiếu nhập button');
+  assert.ok(invHistoryText.includes('Tạo phiếu nhập'));
 
   // Regression: Sửa đơn hàng & Tạo đơn mới từ đơn cũ phải hiển thị ảnh SP từ danh mục dù đơn lưu trong DB không có trường image
   const imgOrderRes = await page.evaluate(async () => {
