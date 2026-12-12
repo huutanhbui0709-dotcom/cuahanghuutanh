@@ -444,10 +444,11 @@ async function initializeData() {
       // Môi trường Vercel: tất cả data từ Vercel DB, không dùng filesystem
       // ================================================================
       
-      // Truy vấn song song app_settings và visitor_activity (chỉ 2 truy vấn tối ưu)
+      // Truy vấn song song app_settings (đủ cả product_types), visitor_activity và last_updates
       let results = await Promise.allSettled([
-        sql`SELECT key, value FROM app_settings WHERE key IN ('products', 'settings', 'suppliers', 'order_returns')`,
-        sql`SELECT * FROM visitor_activity WHERE lock_until > ${Date.now()}`
+        sql`SELECT key, value FROM app_settings WHERE key IN ('products', 'settings', 'suppliers', 'order_returns', 'product_types')`,
+        sql`SELECT * FROM visitor_activity WHERE lock_until > ${Date.now()}`,
+        sql`SELECT topic, updated_at FROM last_updates`
       ]);
 
       // Nếu app_settings chưa tồn tại (lần đầu setup database), khởi tạo schema và query lại
@@ -455,11 +456,21 @@ async function initializeData() {
         await initDbSchema();
         results = await Promise.allSettled([
           sql`SELECT key, value FROM app_settings WHERE key IN ('products', 'settings', 'suppliers', 'order_returns', 'product_types')`,
-          sql`SELECT * FROM visitor_activity WHERE lock_until > ${Date.now()}`
+          sql`SELECT * FROM visitor_activity WHERE lock_until > ${Date.now()}`,
+          sql`SELECT topic, updated_at FROM last_updates`
         ]);
       }
 
-      const [setRes, visitorRes] = results;
+      const [setRes, visitorRes, updatesRes] = results;
+
+      // Ghi nhận mốc thời gian mới nhất ngay khi khởi tạo để syncVercelCache() không tải lại dữ liệu trùng
+      if (updatesRes && updatesRes.status === 'fulfilled' && Array.isArray(updatesRes.value?.rows)) {
+        updatesRes.value.rows.forEach(r => {
+          if (r.topic in instanceTimestamps) {
+            instanceTimestamps[r.topic] = Number(r.updated_at) || 0;
+          }
+        });
+      }
 
       if (setRes.status === 'fulfilled') {
         const rowMap = {};
@@ -712,25 +723,42 @@ async function syncVercelCache() {
 
 app.use(async (req, res, next) => {
   try {
-    await ensureInitialized();
-    if (req.path.startsWith('/api/')) {
-      // Kiểm tra admin token
-      const cookies = parseCookies(req);
-      const token = cookies.admin_token;
-      const expectedToken = crypto.createHmac('sha256', SESSION_SECRET).update('admin').digest('hex');
-      const isAdminReq = req.path.startsWith('/api/admin') || token === expectedToken;
-
-      if (isAdminReq) {
-        // Admin routes hoặc admin user: no-cache + sync DB
-        if (req.path.startsWith('/api/admin')) {
-          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-          res.setHeader('Pragma', 'no-cache');
-          res.setHeader('Expires', '0');
-        }
-        await syncVercelCache();
-      }
-      // API công khai: Cache-Control sẽ được set riêng ở từng route
+    // Route tĩnh (/, /img, /css, /js, /healthz, ADMIN_PATH) không cần chờ khởi tạo Neon DB
+    if (!req.path.startsWith('/api/')) {
+      return next();
     }
+
+    // Kiểm tra admin token
+    const cookies = parseCookies(req);
+    const token = cookies.admin_token;
+    const expectedToken = crypto.createHmac('sha256', SESSION_SECRET).update('admin').digest('hex');
+    const isAdminRoute = req.path.startsWith('/api/admin');
+    const isAdminReq = isAdminRoute || token === expectedToken;
+
+    if (isAdminRoute) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+
+    // Các route chỉ đọc R2 hoặc chỉ query bảng last_updates không cần load toàn bộ RAM state từ Neon
+    const skipHeavyInit =
+      req.path === '/api/slides' ||
+      req.path === '/api/admin/slides' ||
+      req.path === '/api/updates/poll';
+
+    if (!skipHeavyInit) {
+      const wasInitialized = isInitialized;
+      await ensureInitialized();
+      if (!wasInitialized) {
+        // Vừa khởi tạo dữ liệu tươi trực tiếp từ DB trong request này -> không cần sync lại lần nữa
+        req._vercelCacheSynced = true;
+      } else if (isAdminReq) {
+        await syncVercelCache();
+        req._vercelCacheSynced = true;
+      }
+    }
+
     next();
   } catch (err) {
     console.error('Lỗi khởi tạo dữ liệu:', err);
@@ -740,9 +768,13 @@ app.use(async (req, res, next) => {
 
 app.use(express.json({ limit: '2mb' }));
 
-// Mount tools sub-app for local development
-const toolsApp = require('./api/tools');
-app.use(toolsApp);
+// Mount tools sub-app CHỈ cho môi trường Local (trên Vercel, vercel.json đã route thẳng sang api/tools.js).
+// Dùng ghép chuỗi để bundler Vercel (@vercel/nft) không kéo api/tools.js + exceljs/pdf-parse vào api/index.js.
+if (!process.env.VERCEL) {
+  const localToolsModule = ['./api', 'tools'].join('/');
+  const toolsApp = require(localToolsModule);
+  app.use(toolsApp);
+}
 
 // Hàm trích xuất IP sạch từ request (xử lý trường hợp Azure proxy gửi IP:PORT)
 function extractCleanIp(req) {
@@ -902,7 +934,11 @@ let adminHtmlCache = null;
 
 app.get(ADMIN_PATH, async (req, res) => {
   try {
-    const html = await fsp.readFile(ADMIN_HTML_PATH, 'utf8');
+    let html = adminHtmlCache;
+    if (!html || !IS_VERCEL) {
+      html = await fsp.readFile(ADMIN_HTML_PATH, 'utf8');
+      if (IS_VERCEL) adminHtmlCache = html;
+    }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
@@ -920,26 +956,37 @@ app.get('/healthz', (req, res) => res.json({ ok: true }));
 // API CÔNG KHAI (khách hàng)
 // =====================================================================
 
-app.get('/api/products', (req, res) => {
-  // Kiểm tra admin token để trả đầy đủ data cho admin
-  const cookies = parseCookies(req);
-  const token = cookies.admin_token;
-  const expectedToken = crypto.createHmac('sha256', SESSION_SECRET).update('admin').digest('hex');
-  const isAdmin = token === expectedToken;
+async function fetchSlidesList() {
+  // Lấy danh sách ảnh slide từ Cloudflare R2
+  const items = await listFiles('slides');
+  const images = items
+    .filter(i => /\.(png|jpe?g|gif|webp|bmp|jfif)$/i.test(i.key))
+    .map(i => i.url);
 
-  res.setHeader('Vary', 'Cookie');
-  if (isAdmin) {
-    // Admin: trả đầy đủ data, không cache
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
-    res.json(products);
-  } else {
-    // Khách hàng: Browser cache 60s, Vercel Edge CDN cache 5 phút, stale-while-revalidate 24h
-    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=86400');
-    const publicProducts = products.map(({ cost_price, stock, stt, ...rest }) => rest);
-    res.json(publicProducts);
+  // Fallback: nếu chưa có slide trên R2, trả về ảnh mẫu từ repo
+  if (images.length === 0) {
+    const bundledDir = path.join(__dirname, 'public', 'img', 'Slide_img');
+    if (await existsAsync(bundledDir)) {
+      const bundledFiles = await fsp.readdir(bundledDir);
+      return bundledFiles
+        .filter(f => /\.(png|jpe?g|gif|webp|bmp|jfif)$/i.test(f))
+        .map(f => '/img/Slide_img/' + f);
+    }
   }
+  return images;
+}
+
+// API công khai danh sách sản phẩm — 100% CDN-cacheable (không Vary: Cookie).
+// Trang quản trị dùng riêng GET /api/admin/products (no-store, đọc trực tiếp DB).
+app.get('/api/products', async (req, res) => {
+  if (IS_VERCEL && !req._vercelCacheSynced) {
+    await syncVercelCache();
+    req._vercelCacheSynced = true;
+  }
+  // Browser cache 60s, Vercel Edge CDN cache 5 phút, stale-while-revalidate 24h
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=86400');
+  const publicProducts = products.map(({ cost_price, stock, stt, ...rest }) => rest);
+  res.json(publicProducts);
 });
 
 // Route chuyên dụng cho admin lấy danh sách sản phẩm (đọc fresh DB trên Vercel, tuyệt đối không cache)
@@ -960,41 +1007,60 @@ app.get('/api/admin/products', requireAdmin, async (req, res) => {
   res.json(productsList);
 });
 
-app.get('/api/settings', (req, res) => {
+// API công khai cấu hình cửa hàng — luôn ẩn geminiApiKey để an toàn tuyệt đối khi cache CDN.
+// Trang quản trị dùng riêng GET /api/admin/settings (no-store, đọc trực tiếp DB).
+app.get('/api/settings', async (req, res) => {
+  if (IS_VERCEL && !req._vercelCacheSynced) {
+    await syncVercelCache();
+    req._vercelCacheSynced = true;
+  }
   // Browser cache 5 phút, Vercel Edge CDN cache 1 giờ, stale-while-revalidate 24h
   res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
-  const cookies = parseCookies(req);
-  const token = cookies.admin_token;
-  const expectedToken = crypto.createHmac('sha256', SESSION_SECRET).update('admin').digest('hex');
-  const isAdmin = token === expectedToken;
   const publicSettings = { ...settings };
-  if (!isAdmin) {
-    delete publicSettings.geminiApiKey;
-  }
+  delete publicSettings.geminiApiKey;
+  delete publicSettings.geminiKeySource;
   res.json(publicSettings);
+});
+
+// Route chuyên dụng cho admin đọc đầy đủ settings (gồm cả geminiApiKey), tuyệt đối không cache
+app.get('/api/admin/settings', requireAdmin, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
+  let freshSettings = settings;
+  if (IS_VERCEL) {
+    try {
+      const { rows } = await sql`SELECT value FROM app_settings WHERE key = 'settings'`;
+      if (rows.length > 0) {
+        freshSettings = JSON.parse(rows[0].value);
+        settings = freshSettings;
+      }
+    } catch (err) {
+      console.error('Lỗi đọc settings từ DB trong GET /api/admin/settings:', err);
+    }
+  }
+  res.json(freshSettings);
 });
 
 app.get('/api/slides', async (req, res) => {
   // Browser cache 10 phút, Vercel Edge CDN cache 1 giờ, stale-while-revalidate 24h
   res.setHeader('Cache-Control', 'public, max-age=600, s-maxage=3600, stale-while-revalidate=86400');
   try {
-    // Lấy danh sách ảnh slide từ Cloudflare R2
-    const items = await listFiles('slides');
-    const images = items
-      .filter(i => /\.(png|jpe?g|gif|webp|bmp|jfif)$/i.test(i.key))
-      .map(i => i.url);
+    const images = await fetchSlidesList();
+    res.json(images);
+  } catch (err) {
+    res.status(500).json({ ok: false, message: 'Không thể đọc danh sách slide.' });
+  }
+});
 
-    // Fallback: nếu chưa có slide trên R2, trả về ảnh mẫu từ repo
-    if (images.length === 0) {
-      const bundledDir = path.join(__dirname, 'public', 'img', 'Slide_img');
-      if (await existsAsync(bundledDir)) {
-        const bundledFiles = await fsp.readdir(bundledDir);
-        const fallback = bundledFiles
-          .filter(f => /\.(png|jpe?g|gif|webp|bmp|jfif)$/i.test(f))
-          .map(f => '/img/Slide_img/' + f);
-        return res.json(fallback);
-      }
-    }
+// Route chuyên dụng cho admin lấy danh sách slide tươi trực tiếp từ R2, không cache
+app.get('/api/admin/slides', requireAdmin, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  try {
+    const images = await fetchSlidesList();
     res.json(images);
   } catch (err) {
     res.status(500).json({ ok: false, message: 'Không thể đọc danh sách slide.' });
@@ -3689,6 +3755,7 @@ app.post('/api/admin/slides', requireAdmin, uploadSlide.single('image'), async (
 
   try {
     const url = await uploadImageFile({ ...req.file, filename }, 'slides');
+    await broadcastUpdate('slides_updated');
     console.log(`✅ Đã upload ảnh slide: ${filename}`);
     res.json({ ok: true, url });
   } catch (err) {
@@ -3703,6 +3770,7 @@ app.delete('/api/admin/slides', requireAdmin, async (req, res) => {
 
   try {
     await deleteImageFile(url, 'slides'); // url là Blob URL đầy đủ
+    await broadcastUpdate('slides_updated');
     res.json({ ok: true });
   } catch (err) {
     console.error('Lỗi xoá slide:', err);

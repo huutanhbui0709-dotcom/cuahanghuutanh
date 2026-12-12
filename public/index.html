@@ -250,35 +250,6 @@
 
 <body class="bg-slate-100 text-slate-800 antialiased font-sans min-h-screen flex flex-col">
 
-  <!-- ===== FACEBOOK CUSTOMER CHAT PLUGIN ===== -->
-  <div id="fb-root"></div>
-  <!-- Widget chat ẩn – FB SDK tự render thành iframe nổi -->
-  <div id="fb-customer-chat" class="fb-customerchat"></div>
-  <script>
-      // Gán page_id trước khi SDK load để SDK tự render widget chat
-      (function () {
-        var chatbox = document.getElementById('fb-customer-chat');
-        chatbox.setAttribute('page_id', '283752424817098'); // Fanpage: cuahanghuutanh
-        chatbox.setAttribute('attribution', 'biz_inbox');
-        chatbox.setAttribute('locale', 'vi_VN');
-      })();
-
-    window.fbAsyncInit = function () {
-      FB.init({
-        xfbml: true,   // cho phép SDK render fb-customerchat
-        version: 'v19.0'
-      });
-    };
-
-    (function (d, s, id) {
-      var js, fjs = d.getElementsByTagName(s)[0];
-      if (d.getElementById(id)) return;
-      js = d.createElement(s); js.id = id;
-      js.src = 'https://connect.facebook.net/vi_VN/sdk/xfbml.customerchat.js';
-      fjs.parentNode.insertBefore(js, fjs);
-    }(document, 'script', 'facebook-jssdk'));
-  </script>
-
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
@@ -1159,7 +1130,7 @@
   </div>
 
   <script src="js/location.js?v=2.1"></script>
-  <script src="js/shop.js?v=4.8"></script>
+  <script src="js/shop.js?v=4.9"></script>
 </body>
 
 </html>

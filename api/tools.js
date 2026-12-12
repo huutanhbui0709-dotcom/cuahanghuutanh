@@ -321,9 +321,15 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
 
-// Middleware: initialize shared state trước khi xử lý request
-// Sau khi đã initialized, gọi syncToolsCache() để cập nhật nếu có dữ liệu mới từ DB
+const TOOLS_ROUTE_PREFIXES = ['/api/tools', '/api/admin/tools', '/api/suppliers/import'];
+function isToolsRoute(reqPath) {
+  const p = String(reqPath || '');
+  return TOOLS_ROUTE_PREFIXES.some(prefix => p === prefix || p.startsWith(prefix + '/'));
+}
+
+// Middleware: chỉ chạy cho các route thuộc nhóm tools để không ảnh hưởng route khác (kể cả trên local)
 app.use(async (req, res, next) => {
+  if (!isToolsRoute(req.path)) return next();
   try {
     await ensureInitialized();
     // Đồng bộ cache mỗi request — phát hiện sản phẩm/nhà cung cấp mới được thêm

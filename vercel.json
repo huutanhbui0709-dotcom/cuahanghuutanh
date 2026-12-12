@@ -1,6 +1,8 @@
 {
   "version": 2,
+  "regions": ["sin1"],
   "rewrites": [
+    { "source": "/", "destination": "/index.html" },
     { "source": "/api/tools/:path*", "destination": "/api/tools" },
     { "source": "/api/suppliers/import", "destination": "/api/tools" },
     { "source": "/api/admin/tools/:path*", "destination": "/api/tools" },

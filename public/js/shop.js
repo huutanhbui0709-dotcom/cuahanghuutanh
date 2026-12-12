@@ -403,23 +403,27 @@ function showSkeletonGrid() {
 
 const PRODUCT_CACHE_KEY = 'cached_products_v1';
 
-async function loadProducts() {
+async function loadProducts(cacheBust = null) {
   let hasRenderedFromCache = false;
 
   // 1. Kiểm tra cache trong localStorage để hiển thị tức thì (0ms)
-  try {
-    const cached = localStorage.getItem(PRODUCT_CACHE_KEY);
-    if (cached) {
-      const { data } = JSON.parse(cached);
-      if (Array.isArray(data) && data.length > 0) {
-        products = data;
-        populateTypeFilter();
-        renderShop();
-        renderRightSidebarFeatured();
-        hasRenderedFromCache = true;
+  if (!cacheBust) {
+    try {
+      const cached = localStorage.getItem(PRODUCT_CACHE_KEY);
+      if (cached) {
+        const { data } = JSON.parse(cached);
+        if (Array.isArray(data) && data.length > 0) {
+          products = data;
+          populateTypeFilter();
+          renderShop();
+          renderRightSidebarFeatured();
+          hasRenderedFromCache = true;
+        }
       }
-    }
-  } catch (e) { /* localStorage không khả dụng, bỏ qua */ }
+    } catch (e) { /* localStorage không khả dụng, bỏ qua */ }
+  } else {
+    hasRenderedFromCache = Array.isArray(products) && products.length > 0;
+  }
 
   // Nếu chưa có cache (lần đầu truy cập), hiển thị skeleton loader
   if (!hasRenderedFromCache) {
@@ -428,7 +432,8 @@ async function loadProducts() {
 
   // 2. Luôn fetch mới trong nền (Stale-While-Revalidate) để cập nhật giá & sản phẩm mới nhất
   try {
-    const res = await fetch('/api/products');
+    const url = cacheBust ? `/api/products?v=${encodeURIComponent(cacheBust)}` : '/api/products';
+    const res = await fetch(url, cacheBust ? { cache: 'no-store' } : undefined);
     if (res.ok) {
       const freshData = await res.json();
       const filtered = freshData.filter(p => p.trangthai !== 'Ngừng theo dõi');
@@ -1425,14 +1430,17 @@ function applySettingsUI(settings) {
   }
 }
 
-async function loadSettings() {
-  try {
-    const cached = localStorage.getItem(SETTINGS_CACHE_KEY);
-    if (cached) applySettingsUI(JSON.parse(cached));
-  } catch (e) {}
+async function loadSettings(cacheBust = null) {
+  if (!cacheBust) {
+    try {
+      const cached = localStorage.getItem(SETTINGS_CACHE_KEY);
+      if (cached) applySettingsUI(JSON.parse(cached));
+    } catch (e) {}
+  }
 
   try {
-    const res = await fetch('/api/settings');
+    const url = cacheBust ? `/api/settings?v=${encodeURIComponent(cacheBust)}` : '/api/settings';
+    const res = await fetch(url, cacheBust ? { cache: 'no-store' } : undefined);
     if (res.ok) {
       const settings = await res.json();
       applySettingsUI(settings);
@@ -1478,26 +1486,30 @@ function openHeroBannerLightbox(event) {
   openFullScreenImage(urls[idx], urls, idx);
 }
 
-async function initSlider() {
+async function initSlider(cacheBust = null) {
   const slidesContainer = document.getElementById('heroSlides');
+  const dotsContainer = document.getElementById('slideDots');
   if (!slidesContainer) return;
 
   // Hiển thị từ cache ngay lập tức nếu có
   let cachedUrls = null;
-  try {
-    const cached = localStorage.getItem(SLIDES_CACHE_KEY);
-    if (cached) {
-      cachedUrls = JSON.parse(cached);
-      if (Array.isArray(cachedUrls) && cachedUrls.length > 0) {
-        renderSliderDOM(cachedUrls);
+  if (!cacheBust) {
+    try {
+      const cached = localStorage.getItem(SLIDES_CACHE_KEY);
+      if (cached) {
+        cachedUrls = JSON.parse(cached);
+        if (Array.isArray(cachedUrls) && cachedUrls.length > 0) {
+          renderSliderDOM(cachedUrls);
+        }
       }
-    }
-  } catch (e) {}
+    } catch (e) {}
+  }
 
   // Fetch mới trong nền
   let slideUrls = [];
   try {
-    const res = await fetch('/api/slides');
+    const url = cacheBust ? `/api/slides?v=${encodeURIComponent(cacheBust)}` : '/api/slides';
+    const res = await fetch(url, cacheBust ? { cache: 'no-store' } : undefined);
     if (res.ok) {
       slideUrls = await res.json();
       if (Array.isArray(slideUrls) && slideUrls.length > 0) {
@@ -2382,10 +2394,13 @@ document.addEventListener('keydown', function (e) {
 // REALTIME UPDATES (POLLING)
 // ==============================
 let shopLastKnownUpdates = {};
+let isShopPollingInFlight = false;
 
 async function pollShopUpdates() {
+  if (document.hidden || isShopPollingInFlight) return;
+  isShopPollingInFlight = true;
   try {
-    const res = await fetch('/api/updates/poll');
+    const res = await fetch('/api/updates/poll', { cache: 'no-store' });
     if (!res.ok) return;
     const data = await res.json();
     if (!data.ok) return;
@@ -2401,22 +2416,36 @@ async function pollShopUpdates() {
         shopLastKnownUpdates[topic] = newTs;
         if (topic === 'products') {
           console.log('⚡ Nhận cập nhật sản phẩm...');
-          await loadProducts();
+          await loadProducts(newTs);
         } else if (topic === 'settings') {
           console.log('⚡ Nhận cập nhật cấu hình...');
-          await loadSettings();
+          await loadSettings(newTs);
+        } else if (topic === 'slides') {
+          console.log('⚡ Nhận cập nhật Hero Banner...');
+          await initSlider(newTs);
         }
         // topic === 'orders' bị bỏ qua có chủ đích — trang shop không cần theo dõi
       }
     }
   } catch (err) {
     console.warn('Lỗi khi poll cập nhật:', err);
+  } finally {
+    isShopPollingInFlight = false;
   }
 }
 
 function initRealtimeUpdates() {
-  pollShopUpdates(); // lấy mốc thời gian ban đầu
-  setInterval(pollShopUpdates, 8000); // poll mỗi 8 giây — trang shop ít khẩn cấp hơn admin
+  // Trì hoãn lần poll đầu 4s để không cạnh tranh tài nguyên với tải sản phẩm lúc mới mở trang
+  setTimeout(() => {
+    pollShopUpdates();
+  }, 4000);
+  // Chu kỳ 30s và tự tạm dừng khi tab bị ẩn để tiết kiệm tài nguyên & hạn mức Neon DB
+  setInterval(pollShopUpdates, 30000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      pollShopUpdates();
+    }
+  });
 }
 
 function initSwipeToDelete() {

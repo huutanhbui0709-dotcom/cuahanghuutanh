@@ -440,11 +440,8 @@ async function loadProducts() {
   let retries = 2;
   while (retries > 0) {
     try {
-      let res = await adminFetch('/api/admin/products?t=' + Date.now(), { cache: 'no-store' });
+      const res = await adminFetch('/api/admin/products?t=' + Date.now(), { cache: 'no-store' });
       if (res.status === 401) return;
-      if (!res.ok) {
-        res = await fetch('/api/products?t=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
-      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       products = await res.json();
       return;
@@ -515,7 +512,8 @@ function adminTab(tab, el) {
 
 async function loadSettingsForm() {
   try {
-    const res = await fetch('/api/settings');
+    const res = await adminFetch('/api/admin/settings?t=' + Date.now(), { cache: 'no-store' });
+    if (res.status === 401 || !res.ok) return;
     const settings = await res.json();
     document.getElementById('sf_address').value = settings.address || '';
     document.getElementById('sf_phone').value = settings.phone || '';
@@ -557,7 +555,8 @@ async function loadAdminSlides() {
   const listEl = document.getElementById('slidesList');
   listEl.innerHTML = '<p class="text-slate-400 dark:text-slate-500 text-sm py-4">Đang tải...</p>';
   try {
-    const res = await fetch('/api/slides');
+    const res = await adminFetch('/api/admin/slides?t=' + Date.now(), { cache: 'no-store' });
+    if (res.status === 401 || !res.ok) return;
     const slides = await res.json();
     if (slides.length === 0) {
       listEl.innerHTML = '<p class="text-slate-400 dark:text-slate-500 text-sm italic col-span-full py-8 text-center">Chưa có ảnh Hero Banner nào. Hãy tải lên ảnh mới.</p>';
@@ -4420,11 +4419,13 @@ async function printOrderInvoice(id) {
   let shopPhone = '0945 592 209';
   let shopAddress = 'Thị trấn Thốt Nốt, Q. Thốt Nốt, TP. Cần Thơ';
   try {
-    const res = await fetch('/api/settings');
-    const s = await res.json();
-    if (s.shopName) shopName = s.shopName;
-    if (s.phone) shopPhone = s.phone;
-    if (s.address) shopAddress = s.address;
+    const res = await adminFetch('/api/admin/settings?t=' + Date.now(), { cache: 'no-store' });
+    if (res.ok) {
+      const s = await res.json();
+      if (s.shopName) shopName = s.shopName;
+      if (s.phone) shopPhone = s.phone;
+      if (s.address) shopAddress = s.address;
+    }
   } catch (_) { }
 
   // Định dạng ngày in hóa đơn (chỉ giữ ngày, bỏ giờ)
@@ -6677,7 +6678,8 @@ async function toggleGeminiKeySource() {
 
 async function loadGeminiApiKeyToInput() {
   try {
-    const res = await adminFetch('/api/settings');
+    const res = await adminFetch('/api/admin/settings?t=' + Date.now(), { cache: 'no-store' });
+    if (res.status === 401 || !res.ok) return;
     const settings = await res.json();
 
     // Đánh dấu nguồn key hiện tại
@@ -11022,11 +11024,13 @@ async function printReturnSlip(returnId) {
   let shopPhone = '0945 592 209';
   let shopAddress = 'Thị trấn Thốt Nốt, Q. Thốt Nốt, TP. Cần Thơ';
   try {
-    const res = await fetch('/api/settings');
-    const s = await res.json();
-    if (s.shopName) shopName = s.shopName;
-    if (s.phone) shopPhone = s.phone;
-    if (s.address) shopAddress = s.address;
+    const res = await adminFetch('/api/admin/settings?t=' + Date.now(), { cache: 'no-store' });
+    if (res.ok) {
+      const s = await res.json();
+      if (s.shopName) shopName = s.shopName;
+      if (s.phone) shopPhone = s.phone;
+      if (s.address) shopAddress = s.address;
+    }
   } catch (_) { }
 
   // Định dạng ngày in phiếu
