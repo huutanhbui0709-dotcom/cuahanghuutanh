@@ -925,7 +925,14 @@ app.use('/img', express.static(path.join(__dirname, 'public', 'img')));
 if (IS_VERCEL) {
   app.use(express.static('/tmp/public'));
 }
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders(res, filePath) {
+    if (path.basename(filePath) === 'index.html') {
+      // Browser luôn revalidate khi deploy mới; Vercel Edge CDN cache 1h + SWR 24h (auto-purge mỗi lần deploy)
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400');
+    }
+  }
+}));
 
 // Trang quản trị KHÔNG nằm trong /public nên không thể truy cập trực tiếp
 // qua đường dẫn file - chỉ phục vụ qua đúng ADMIN_PATH cấu hình ở .env
