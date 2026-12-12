@@ -14,23 +14,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap"
     rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          screens: {
-            'xs': '480px',
-            'xxs': '360px',
-          },
-          fontFamily: {
-            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
-          }
-        }
-      }
-    };
     (function () {
       const savedTheme = localStorage.getItem('theme');
       if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
@@ -131,6 +116,8 @@
       }
     }
   </style>
+  <!-- Tailwind CSS tĩnh (đặt cuối head để giữ nguyên thứ tự cascade giống Play CDN) -->
+  <link rel="stylesheet" href="css/tailwind.min.css?v=1.0" />
 </head>
 
 <body class="bg-slate-100 text-slate-800 antialiased font-sans min-h-screen flex flex-col">
@@ -3158,7 +3145,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <script src="js/admin.js?v=7.8"></script>
+  <script src="js/admin.js?v=7.9"></script>
 </body>
 
 </html>

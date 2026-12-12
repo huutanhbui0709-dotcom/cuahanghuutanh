@@ -13,7 +13,6 @@
   <!-- Preconnect: tải tài nguyên nhanh hơn bằng cách mở kết nối sớm -->
   <link rel="preconnect" href="https://pub-6448520aacf44379b2aa9ba7e66238c1.r2.dev" crossorigin>
   <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
-  <link rel="dns-prefetch" href="https://cdn.tailwindcss.com">
   <!-- Font Awesome: non-blocking để không chặn render -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" media="print" onload="this.media='all'" />
   <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" /></noscript>
@@ -22,23 +21,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap"
     rel="stylesheet">
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Theme init (tránh nhấp nháy giao diện sáng/tối khi tải trang) -->
   <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          screens: {
-            'xs': '480px',
-            'xxs': '360px',
-          },
-          fontFamily: {
-            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
-          }
-        }
-      }
-    };
     (function() {
       const savedTheme = localStorage.getItem('theme');
       if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
@@ -246,6 +230,8 @@
       }
     }
   </style>
+  <!-- Tailwind CSS tĩnh (đặt cuối head để giữ nguyên thứ tự cascade giống Play CDN) -->
+  <link rel="stylesheet" href="css/tailwind.min.css?v=1.0">
 </head>
 
 <body class="bg-slate-100 text-slate-800 antialiased font-sans min-h-screen flex flex-col">

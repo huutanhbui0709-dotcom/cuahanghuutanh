@@ -1940,8 +1940,9 @@ function renderQuarterSection(isLoading = false) {
     } else if (selectedYear === currentYear) {
       if (q === currentQuarter) {
         statusText = 'Đang diễn ra';
-        const activeTheme = _quarterSectionTab === 'inventory' ? 'indigo' : 'emerald';
-        statusClass = `bg-${activeTheme}-50 dark:bg-${activeTheme}-950/50 text-${activeTheme}-600 dark:text-${activeTheme}-400 border border-${activeTheme}-200 dark:border-${activeTheme}-800/60 font-extrabold`;
+        statusClass = _quarterSectionTab === 'inventory'
+          ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 font-extrabold'
+          : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 font-extrabold';
       } else if (q > currentQuarter) {
         statusText = 'Chưa tới';
         statusClass = 'bg-slate-50 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 border border-slate-200/40 dark:border-slate-800';
