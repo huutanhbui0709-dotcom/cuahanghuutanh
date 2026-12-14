@@ -7,7 +7,12 @@ const path = require('path');
 const XLSX = require('xlsx');
 const ExcelJS = require('exceljs');
 const { startIsolatedServer, ROOT_DIR } = require('./helpers/test-server');
-const { resolveReceiptCodeForInvoice } = require('../../lib/receipt-code');
+const {
+  resolveReceiptCodeForInvoice,
+  parseCleanNum,
+  compareSupplierNames,
+  extractReceiptInvoiceIdentity,
+} = require('../../lib/receipt-code');
 
 let srv;
 
@@ -437,7 +442,7 @@ test('TS-06: Stock receipt save, stock/cost update, duplicate DDMMYY suffix, and
     assert.equal(dAgain.isDuplicate, true);
     assert.equal(dAgain.receipt_code, '12631C26THA');
 
-    // Kiểm tra ngược lại & khi cả 2 cùng là MST khác nhau -> khác hóa đơn thì vẫn nối DDMMYY
+    // Kiểm tra ngược lại (DB lưu MST, lần sau AI trả Mã CQT) -> vẫn là trùng
     const existingMst = [{
       id: 99,
       receipt_code: '12631C26THA',
@@ -450,8 +455,276 @@ test('TS-06: Stock receipt save, stock/cost update, duplicate DDMMYY suffix, and
       item_count: 3,
     }];
     assert.equal(resolveReceiptCodeForInvoice(baseInv, existingMst).isDuplicate, true);
-    assert.equal(resolveReceiptCodeForInvoice({ ...baseInv, taxCode: '1809999999' }, existingMst).isDuplicate, false);
-    assert.equal(resolveReceiptCodeForInvoice({ ...baseInv, taxCode: '1809999999' }, existingMst).resolvedDocumentNumber, '12631C26THA081026');
+    // Cùng tên NCC cốt lõi (QUỐC HÙNG) nhưng AI đọc nhầm MST người mua -> vẫn chặn trùng và có duplicateWarning
+    const resBuyerMst = resolveReceiptCodeForInvoice({ ...baseInv, taxCode: '1809999999' }, existingMst);
+    assert.equal(resBuyerMst.isDuplicate, true);
+    assert.equal(resBuyerMst.resolvedDocumentNumber, '12631C26THA');
+    assert.ok(resBuyerMst.duplicateWarning);
+    // Khác hẳn NCC + khác MST + trùng (Số HĐ, Serial) -> KHÔNG trùng, tự nối DDMMYY và nêu rõ lý do
+    const resDiffSup = resolveReceiptCodeForInvoice(
+      { ...baseInv, sellerName: 'CÔNG TY TNHH ĐẠI LỘC DUNG', taxCode: '1809999999' },
+      existingMst
+    );
+    assert.equal(resDiffSup.isDuplicate, false);
+    assert.equal(resDiffSup.resolvedDocumentNumber, '12631C26THA081026');
+    assert.match(resDiffSup.adjustmentReason || '', /khác nhà cung cấp/i);
+  });
+
+  await t.test('E2E-06.4: Full 8-case duplicate invoice matrix (486011C26TAA, VN numbers, supplier isolation, legacy MISA, batch)', async () => {
+    // 1. Kiểm tra parseCleanNum với số định dạng Việt Nam & quốc tế
+    assert.equal(parseCleanNum('1.070.370'), 1070370);
+    assert.equal(parseCleanNum('3.525.924'), 3525924);
+    assert.equal(parseCleanNum('205.334'), 205334);
+    assert.equal(parseCleanNum('181.481'), 181481);
+    assert.equal(parseCleanNum('10.703,7'), 10703.7);
+    assert.equal(parseCleanNum('8.814,81'), 8814.81);
+    assert.equal(parseCleanNum('1,070,370'), 1070370);
+    assert.equal(parseCleanNum('0.500'), 0.5);
+    assert.equal(parseCleanNum('8%'), 8);
+
+    // 2. Kiểm tra chống ghép nhầm giữa các NCC thực tế có chung từ phổ thông (minh, quốc, thành, gia, và)
+    const distinctSuppliers = [
+      'CÔNG TY TNHH 2TV HOÀNG MINH DI',
+      'CÔNG TY TNHH MTV THƯƠNG MẠI VÀ DỊCH VỤ HUỲNH GIA',
+      'CÔNG TY TNHH MỘT THÀNH VIÊN THƯƠNG MẠI XÂY DỰNG NGỌC THANH THANH',
+      'CÔNG TY TNHH SẢN XUẤT THƯƠNG MẠI DỊCH VỤ V.I.P',
+      'CÔNG TY TNHH THÀNH THẮNG MEKONG',
+      'CÔNG TY TNHH THƯƠNG MẠI DUY MINH PHÁT',
+      'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ MTV TÂN QUỐC TRUNG',
+      'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ SẢN XUẤT CHÂU NGUYỄN',
+      'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ THIẾT BỊ ĐIỆN QUỐC HÙNG',
+      'CÔNG TY TRÁCH NHIỆM HỮU HẠN MỘT THÀNH VIÊN ĐẠI LỘC DUNG',
+      'HỘ KINH DOANH MINH TRÍ P.M.T',
+      'HỘ KINH DOANH NGUYỄN TRIỀU ANH',
+      'ĐIỆN GIA DỤNG KHẮC TÍNH',
+    ];
+    for (let i = 0; i < distinctSuppliers.length; i++) {
+      for (let j = i + 1; j < distinctSuppliers.length; j++) {
+        const status = compareSupplierNames(distinctSuppliers[i], distinctSuppliers[j]);
+        assert.equal(status, 'mismatch', `Must NOT match distinct suppliers: ${distinctSuppliers[i]} vs ${distinctSuppliers[j]}`);
+      }
+    }
+    assert.equal(
+      compareSupplierNames('CÔNG TY TNHH MTV THƯƠNG MẠI VÀ DỊCH VỤ HUỲNH GIA', 'CÔNG TY TNHH MTV THƯƠNG MẠI VÀ DỊCH VỤ HUỲNH GIA Lần 1'),
+      'strong_match'
+    );
+
+    // 3. Case A1 + A2: Lưu hóa đơn 486011C26TAA (HUỲNH GIA) qua API thật -> các lần đọc lại đều phải chặn 409
+    const huynhGiaInv = {
+      serial: '1C26TAA',
+      invoiceNumber: '00048601',
+      invoiceDate: { date: '03', month: '12', year: '2026' },
+      sellerName: 'CÔNG TY TNHH MTV THƯƠNG MẠI VÀ DỊCH VỤ HUỲNH GIA',
+      taxCode: '1800778009',
+      products: [
+        { name: 'TP - Ống cứng vuông 3 phân', unit: 'Cây', quantity: 100, price: 10703.7, amount: 1070370, taxPercent: 8 },
+        { name: 'TP - Ống cứng vuông 2 phân 5', unit: 'Cây', quantity: 400, price: 8814.81, amount: 3525924, taxPercent: 8 },
+        { name: 'TP - Ống ruột gà âm tường Ø 16 (HDPE)', unit: 'Cuộn', quantity: 3, price: 68444.67, amount: 205334, taxPercent: 8 },
+        { name: 'TP - Ống ruột gà âm tường Ø 20 (HDPE)', unit: 'Cuộn', quantity: 2, price: 90740.5, amount: 181481, taxPercent: 8 },
+      ],
+    };
+    const rSaveHG = await fetch(`${srv.baseUrl}/api/admin/inventory/save-from-invoice`, {
+      method: 'POST',
+      headers: jsonAuthHeaders(),
+      body: JSON.stringify({ invoiceData: huynhGiaInv }),
+    });
+    assert.equal(rSaveHG.status, 200);
+    const dSaveHG = await rSaveHG.json();
+    assert.equal(dSaveHG.receipt_code, '486011C26TAA');
+
+    // A1 với chuỗi tiền VN ("1.070.370", "205.334") -> vẫn bị chặn 409 trùng
+    const huynhGiaVnStrings = {
+      ...huynhGiaInv,
+      products: [
+        { name: 'TP - Ống cứng vuông 3 phân', unit: 'Cây', quantity: '100', price: '10.703,7', amount: '1.070.370', taxPercent: '8%' },
+        { name: 'TP - Ống cứng vuông 2 phân 5', unit: 'Cây', quantity: '400', price: '8.814,81', amount: '3.525.924', taxPercent: '8%' },
+        { name: 'TP - Ống ruột gà âm tường Ø 16 (HDPE)', unit: 'Cuộn', quantity: '3', price: '68.444,67', amount: '205.334', taxPercent: '8%' },
+        { name: 'TP - Ống ruột gà âm tường Ø 20 (HDPE)', unit: 'Cuộn', quantity: '2', price: '90.740,5', amount: '181.481', taxPercent: '8%' },
+      ],
+    };
+    const rDupVnStr = await fetch(`${srv.baseUrl}/api/admin/inventory/save-from-invoice`, {
+      method: 'POST',
+      headers: jsonAuthHeaders(),
+      body: JSON.stringify({ invoiceData: huynhGiaVnStrings }),
+    });
+    assert.equal(rDupVnStr.status, 409);
+    assert.equal((await rDupVnStr.json()).receipt_code, '486011C26TAA');
+
+    // A2: Cùng NCC + Cùng (Serial, Số HĐ) nhưng AI đọc lệch số dòng (5 vs 4), lệch ngày ký (04/12), lệch tổng tiền -> VẪN CHẶN 409
+    const huynhGiaAiDrift = {
+      ...huynhGiaInv,
+      invoiceDate: { date: '04', month: '12', year: '2026' },
+      products: [
+        ...huynhGiaInv.products,
+        { name: 'Dòng ghi chú AI đọc thừa', unit: 'Cái', quantity: 1, price: 0, amount: 0, taxPercent: 0 },
+      ],
+    };
+    const rDupDrift = await fetch(`${srv.baseUrl}/api/admin/inventory/save-from-invoice`, {
+      method: 'POST',
+      headers: jsonAuthHeaders(),
+      body: JSON.stringify({ invoiceData: huynhGiaAiDrift }),
+    });
+    assert.equal(rDupDrift.status, 409);
+    const dDupDrift = await rDupDrift.json();
+    assert.equal(dDupDrift.isDuplicate, true);
+    assert.equal(dDupDrift.receipt_code, '486011C26TAA');
+    assert.ok(dDupDrift.duplicateWarning);
+
+    // 4. Case A3: Khác NCC hoàn toàn cùng dùng ký hiệu 1C26TAA + trùng số HĐ 00000564 -> tự đổi mã + DDMMYY
+    const legacyReceipts = [
+      {
+        id: 85,
+        receipt_code: '5641C26TAA',
+        import_date: '01/07/2026',
+        supplier_name: 'CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ SẢN XUẤT CHÂU NGUYỄN',
+        total_amount: 11350800,
+        invoice_number: null,
+        serial_number: null,
+        tax_code: null,
+        note: 'Nhập kho hàng hóa hóa đơn của NCC NCCCHAUNGUYEN - Số HĐ: 00000564 ngày 01/07/2026',
+        item_count: 4,
+      },
+      {
+        id: 103,
+        receipt_code: '1C26TAA00026657',
+        import_date: '02/07/2026',
+        supplier_name: 'CÔNG TY TNHH MTV THƯƠNG MẠI VÀ DỊCH VỤ HUỲNH GIA',
+        total_amount: 1679741,
+        invoice_number: null,
+        serial_number: null,
+        tax_code: null,
+        note: 'Nhập kho hàng hóa lần 1 trong tháng từ hóa đơn của NCC NCCHUYNHGIA - Ký hiệu 1C26TAA ngày 02/07/2026',
+        item_count: 3,
+      },
+      {
+        id: 161,
+        receipt_code: '2C26MAB021126',
+        import_date: '02/11/2026',
+        supplier_name: 'HỘ KINH DOANH MINH TRÍ P.M.T',
+        total_amount: 9083540,
+        invoice_number: '',
+        serial_number: '2C26MAB',
+        tax_code: '093096000675',
+        note: 'Nhập từ hóa đơn GTGT - Số HĐ:  / Serial: 2C26MAB',
+        item_count: 13,
+      },
+      {
+        id: 61,
+        receipt_code: '2C26MAB',
+        import_date: '04/04/2026',
+        supplier_name: 'HỘ KINH DOANH MINH TRÍ P.M.T',
+        total_amount: 2512000,
+        invoice_number: null,
+        serial_number: null,
+        tax_code: null,
+        note: 'Nhập kho hàng hóa hóa đơn của NCC NCCMINHTRIPMT - Số HĐ: 2C26MAB ngày 04/04/2026',
+        item_count: 7,
+      },
+      {
+        id: 200,
+        receipt_code: '7771C26TAA',
+        import_date: '10/11/2026',
+        supplier_name: 'Nhà cung cấp vãng lai',
+        total_amount: 1500000,
+        invoice_number: '00000777',
+        serial_number: '1C26TAA',
+        tax_code: null,
+        note: '',
+        item_count: 2,
+      },
+    ];
+
+    // Trích xuất định danh phiếu cũ: 2C26MAB021126 KHÔNG được hiểu 021126 là Số HĐ, còn 1C26TAA00026657 phải trích ra 26657
+    assert.equal(extractReceiptInvoiceIdentity(legacyReceipts[2]).invNum, '');
+    assert.equal(extractReceiptInvoiceIdentity(legacyReceipts[1]).invNum, '26657');
+    assert.equal(extractReceiptInvoiceIdentity(legacyReceipts[3]).invNum, '');
+
+    // Case A3: HUỲNH GIA xuất 00000564 / 1C26TAA (khác CHÂU NGUYỄN) -> 5641C26TAA051226
+    const resA3 = resolveReceiptCodeForInvoice({
+      serial: '1C26TAA',
+      invoiceNumber: '00000564',
+      invoiceDate: { date: '05', month: '12', year: '2026' },
+      sellerName: 'CÔNG TY TNHH MTV THƯƠNG MẠI VÀ DỊCH VỤ HUỲNH GIA',
+      taxCode: '1800778009',
+      products: [{ name: 'SP', amount: 1000000, taxPercent: 8 }],
+    }, legacyReceipts);
+    assert.equal(resA3.isDuplicate, false);
+    assert.equal(resA3.resolvedDocumentNumber, '5641C26TAA051226');
+    assert.match(resA3.adjustmentReason || '', /khác nhà cung cấp/i);
+
+    // Case A4: Phiếu MISA cũ đảo ngược mã 1C26TAA00026657 -> nhận diện trùng
+    const resA4 = resolveReceiptCodeForInvoice({
+      serial: '1C26TAA',
+      invoiceNumber: '00026657',
+      invoiceDate: { date: '02', month: '07', year: '2026' },
+      sellerName: 'CÔNG TY TNHH MTV THƯƠNG MẠI VÀ DỊCH VỤ HUỲNH GIA',
+      taxCode: '1800778009',
+      products: [{ name: 'SP', amount: 1555316, taxPercent: 8 }],
+    }, legacyReceipts);
+    assert.equal(resA4.isDuplicate, true);
+    assert.equal(resA4.resolvedDocumentNumber, '1C26TAA00026657');
+
+    // Case A5: Phiếu cũ "Nhà cung cấp vãng lai" -> khớp ngày & tổng tiền => trùng; khác ngày & tiền => đổi mã
+    const resA5Dup = resolveReceiptCodeForInvoice({
+      serial: '1C26TAA',
+      invoiceNumber: '00000777',
+      invoiceDate: { date: '10', month: '11', year: '2026' },
+      sellerName: 'CÔNG TY TNHH MTV THƯƠNG MẠI VÀ DỊCH VỤ HUỲNH GIA',
+      products: [{ name: 'SP', amount: 1500000, taxPercent: 0 }],
+    }, legacyReceipts);
+    assert.equal(resA5Dup.isDuplicate, true);
+    const resA5Diff = resolveReceiptCodeForInvoice({
+      serial: '1C26TAA',
+      invoiceNumber: '00000777',
+      invoiceDate: { date: '15', month: '12', year: '2026' },
+      sellerName: 'CÔNG TY TNHH MTV THƯƠNG MẠI VÀ DỊCH VỤ HUỲNH GIA',
+      products: [{ name: 'SP', amount: 9000000, taxPercent: 0 }],
+    }, legacyReceipts);
+    assert.equal(resA5Diff.isDuplicate, false);
+    assert.equal(resA5Diff.resolvedDocumentNumber, '7771C26TAA151226');
+
+    // Case B1 & B2: Thiếu Số HĐ (N/A) với 2C26MAB
+    const resB1 = resolveReceiptCodeForInvoice({
+      serial: '2C26MAB',
+      invoiceNumber: 'N/A',
+      invoiceDate: { date: '02', month: '11', year: '2026' },
+      sellerName: 'HỘ KINH DOANH MINH TRÍ P.M.T',
+      taxCode: '093096000675',
+      products: [{ name: 'SP', amount: 9083540, taxPercent: 0 }],
+    }, legacyReceipts);
+    assert.equal(resB1.isDuplicate, true);
+    assert.equal(resB1.resolvedDocumentNumber, '2C26MAB021126');
+
+    const resB2SameDay = resolveReceiptCodeForInvoice({
+      serial: '2C26MAB',
+      invoiceNumber: 'N/A',
+      invoiceDate: { date: '02', month: '11', year: '2026' },
+      sellerName: 'HỘ KINH DOANH MINH TRÍ P.M.T',
+      taxCode: '093096000675',
+      products: [{ name: 'SP', amount: 3200000, taxPercent: 0 }],
+    }, legacyReceipts);
+    assert.equal(resB2SameDay.isDuplicate, false);
+    assert.equal(resB2SameDay.resolvedDocumentNumber, '2C26MAB021126-2');
+
+    // Case C1: Trùng hóa đơn trong cùng 1 đợt tải lên (sessionReceipts) -> không tự bịa mã ...DDMMYY
+    const batchReserved = new Set();
+    const batchSession = [];
+    const brandNewInv = {
+      serial: '1C26TAA',
+      invoiceNumber: '00049622',
+      invoiceDate: { date: '03', month: '12', year: '2026' },
+      sellerName: 'CÔNG TY TNHH MTV THƯƠNG MẠI VÀ DỊCH VỤ HUỲNH GIA',
+      taxCode: '1800778009',
+      products: [{ name: 'SP mới', amount: 2500000, taxPercent: 8 }],
+    };
+    const rBatch1 = resolveReceiptCodeForInvoice(brandNewInv, legacyReceipts, batchReserved, { sessionReceipts: batchSession });
+    const rBatch2 = resolveReceiptCodeForInvoice(brandNewInv, legacyReceipts, batchReserved, { sessionReceipts: batchSession });
+    assert.equal(rBatch1.resolvedDocumentNumber, '496221C26TAA');
+    assert.equal(rBatch1.isDuplicateInBatch, false);
+    assert.equal(rBatch2.resolvedDocumentNumber, '496221C26TAA');
+    assert.equal(rBatch2.isDuplicateInBatch, true);
+    assert.equal(rBatch2.wasCodeAdjusted, false);
+    assert.ok(rBatch2.duplicateWarning);
   });
 
   await t.test('E2E-06.5: Export stock receipts API returns full receipt + items payload', async () => {

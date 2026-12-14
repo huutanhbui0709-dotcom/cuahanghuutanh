@@ -5386,6 +5386,32 @@ function clearInvoiceSelection() {
   if (btnClear) btnClear.style.display = 'none';
 }
 
+function parseInvoiceDisplayNum(val) {
+  if (val === undefined || val === null || val === '') return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  let clean = String(val).replace(/[^\d.,-]/g, '').trim();
+  if (!clean || clean === '-') return 0;
+  const lastDot = clean.lastIndexOf('.');
+  const lastComma = clean.lastIndexOf(',');
+  if (lastDot !== -1 && lastComma !== -1) {
+    clean = lastDot > lastComma ? clean.replace(/,/g, '') : clean.replace(/\./g, '').replace(/,/g, '.');
+  } else if (lastDot !== -1) {
+    const parts = clean.split('.');
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && parts[0] !== '0' && parts[0] !== '-0' && parts[0] !== '')) {
+      clean = parts.join('');
+    }
+  } else if (lastComma !== -1) {
+    const parts = clean.split(',');
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && Math.abs(Number(parts[0])) >= 10)) {
+      clean = parts.join('');
+    } else {
+      clean = clean.replace(/,/g, '.');
+    }
+  }
+  const num = parseFloat(clean);
+  return Number.isFinite(num) ? num : 0;
+}
+
 async function processInvoices(mode = 'ai') {
   if (selectedInvoiceFiles.length === 0) return;
 
@@ -5406,6 +5432,7 @@ async function processInvoices(mode = 'ai') {
   const allResults = [];
   const totalFiles = selectedInvoiceFiles.length;
   const reservedCodes = [];
+  const sessionReceipts = [];
 
   try {
     // Gửi từng file một để tránh vượt giới hạn 4.5MB / timeout 60s của Vercel
@@ -5422,6 +5449,9 @@ async function processInvoices(mode = 'ai') {
       formData.append('mode', mode);
       if (reservedCodes.length > 0) {
         formData.append('reservedCodes', JSON.stringify(reservedCodes));
+      }
+      if (sessionReceipts.length > 0) {
+        formData.append('sessionReceipts', JSON.stringify(sessionReceipts));
       }
       formData.append('files', file);
 
@@ -5470,8 +5500,30 @@ async function processInvoices(mode = 'ai') {
 
       if (Array.isArray(data.results)) {
         data.results.forEach(r => {
-          if (r && r.ok && r.data && r.data.resolvedDocumentNumber && !r.data.isDuplicateInInventory) {
+          if (r && r.ok && r.data && r.data.resolvedDocumentNumber && !r.data.isDuplicateInInventory && !r.data.isDuplicateInBatch) {
             reservedCodes.push(r.data.resolvedDocumentNumber);
+            const dInv = r.data;
+            const dProds = Array.isArray(dInv.products) ? dInv.products : [];
+            let dTotal = 0;
+            dProds.forEach(p => {
+              const a = parseInvoiceDisplayNum(p.amount);
+              const t = p.taxPercent !== undefined ? parseInvoiceDisplayNum(p.taxPercent) : 0;
+              dTotal += a + Math.round((a * t) / 100);
+            });
+            const dDate = dInv.invoiceDate && dInv.invoiceDate.date && dInv.invoiceDate.month && dInv.invoiceDate.year
+              ? `${String(dInv.invoiceDate.date).padStart(2, '0')}/${String(dInv.invoiceDate.month).padStart(2, '0')}/${dInv.invoiceDate.year}`
+              : '';
+            sessionReceipts.push({
+              id: null,
+              receipt_code: dInv.resolvedDocumentNumber,
+              import_date: dDate,
+              supplier_name: (dInv.matchedSupplier && dInv.matchedSupplier.name) || dInv.sellerName || '',
+              total_amount: Math.round(dTotal),
+              invoice_number: dInv.invoiceNumber || '',
+              serial_number: dInv.serial || '',
+              tax_code: dInv.taxCode || '',
+              item_count: dProds.length,
+            });
           }
         });
         allResults.push(...data.results);
@@ -5882,8 +5934,9 @@ function renderInvoiceResults(results) {
     let totalAmount = 0;
     let totalAmountWithTax = 0;
     products.forEach((p, pIdx) => {
-      const amount = Number(p.amount || 0);
-      const taxRate = p.taxPercent !== undefined ? Number(p.taxPercent) : 0;
+      const amount = parseInvoiceDisplayNum(p.amount);
+      const priceVal = parseInvoiceDisplayNum(p.price);
+      const taxRate = p.taxPercent !== undefined ? parseInvoiceDisplayNum(p.taxPercent) : 0;
       const taxAmount = amount * taxRate / 100;
       totalAmount += amount;
       totalAmountWithTax += (amount + taxAmount);
@@ -5893,9 +5946,9 @@ function renderInvoiceResults(results) {
           <td>${escapeHtml(p.name || '')}</td>
           <td>${escapeHtml(p.unit || '')}</td>
           <td style="text-align: right;">${p.quantity || 0}</td>
-          <td style="text-align: right;">${(p.price || 0).toLocaleString('vi-VN')}</td>
-          <td style="text-align: right; font-weight: 600;">${(p.amount || 0).toLocaleString('vi-VN')}</td>
-          <td style="text-align: right; color: #16a34a; font-weight: 500;">${p.taxPercent !== undefined ? p.taxPercent + '%' : '0%'}</td>
+          <td style="text-align: right;">${priceVal.toLocaleString('vi-VN')}</td>
+          <td style="text-align: right; font-weight: 600;">${amount.toLocaleString('vi-VN')}</td>
+          <td style="text-align: right; color: #16a34a; font-weight: 500;">${p.taxPercent !== undefined ? taxRate + '%' : '0%'}</td>
           <td style="text-align: center; vertical-align: middle;">
             <button type="button" class="btn-act btn-act-delete" title="Xóa sản phẩm này khỏi danh sách"
               onclick="removeParsedInvoiceProduct(${index}, ${pIdx})"
@@ -6042,8 +6095,18 @@ function renderInvoiceResults(results) {
         </div>
         <div style="font-size: 0.85rem; text-align: right; color: var(--text);">
           <div><strong>Số chứng từ nhập kho:</strong> <code id="docNumCode-${index}" style="font-weight: 700; color: #dc2626; font-size: 0.9rem;">${escapeHtml(documentNumber)}</code></div>
+          ${inv.isDuplicateInInventory && inv.duplicateReceipt ? `
+            <div id="docNumDupInfo-${index}" style="font-size: 0.75rem; color: #dc2626; margin-top: 2px; max-width: 380px; margin-left: auto;">
+              <i class="fa-solid fa-triangle-exclamation"></i> Đã tồn tại phiếu ${escapeHtml(inv.duplicateReceipt.receipt_code || documentNumber)}${inv.duplicateReceipt.import_date ? ` · ngày ${escapeHtml(inv.duplicateReceipt.import_date)}` : ''}${inv.duplicateReceipt.total_amount ? ` · ${Number(inv.duplicateReceipt.total_amount).toLocaleString('vi-VN')}đ` : ''}
+            </div>
+          ` : ''}
+          ${inv.duplicateWarning ? `
+            <div id="docNumWarn-${index}" style="font-size: 0.75rem; color: #d97706; margin-top: 2px; max-width: 380px; margin-left: auto;">
+              <i class="fa-solid fa-circle-info"></i> ${escapeHtml(inv.duplicateWarning)}
+            </div>
+          ` : ''}
           ${inv.wasCodeAdjusted && inv.adjustmentReason ? `
-            <div id="docNumNote-${index}" style="font-size: 0.75rem; color: #d97706; margin-top: 2px; max-width: 360px; margin-left: auto;">
+            <div id="docNumNote-${index}" style="font-size: 0.75rem; color: #d97706; margin-top: 2px; max-width: 380px; margin-left: auto;">
               <i class="fa-solid fa-circle-info"></i> ${escapeHtml(inv.adjustmentReason)}
             </div>
           ` : `<div id="docNumNote-${index}" style="display:none;"></div>`}

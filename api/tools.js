@@ -32,6 +32,8 @@ const { parseInvoiceDirectly } = require('../lib/invoice-parser');
 const {
   loadExistingReceiptsForCheck,
   resolveReceiptCodeForInvoice,
+  parseCleanNum,
+  isSupplierNameMatch,
 } = require('../lib/receipt-code');
 
 const IS_VERCEL = !!process.env.VERCEL;
@@ -307,20 +309,7 @@ function cleanCompanyName(name) {
 }
 
 function parseCleanNumber(val) {
-  if (val === undefined || val === null) return 0;
-  if (typeof val === 'number') return val;
-  let str = String(val).replace(/[^0-9.,-]/g, '').trim();
-  const lastDot = str.lastIndexOf('.');
-  const lastComma = str.lastIndexOf(',');
-  if (lastComma > lastDot) {
-    str = str.replace(/\./g, '').replace(/,/g, '.');
-  } else if (lastDot > lastComma) {
-    str = str.replace(/,/g, '');
-  } else {
-    str = str.replace(/[.,]/g, '');
-  }
-  const num = parseFloat(str);
-  return isNaN(num) ? 0 : num;
+  return parseCleanNum(val);
 }
 
 // ── Express app ───────────────────────────────────────────────────────
@@ -413,22 +402,16 @@ function matchInvoiceProductsAndSuppliers(inv, systemProducts, systemSuppliers) 
       const supName = (sup.name || '').toLowerCase().trim();
       if (!supName) return false;
 
-      // 2. Tên chính xác hoặc chứa nhau
+      // 2. Tên chính xác hoặc khớp chuẩn theo thương hiệu cốt lõi (chống ghép nhầm từ chung như "minh", "quốc", "thành", "và")
       if (sellerLower === supName) return true;
-      if (sellerLower.length >= 6 && (sellerLower.includes(supName) || supName.includes(sellerLower))) return true;
+      if (isSupplierNameMatch(inv.sellerName, sup.name)) return true;
 
-      // 3. Tên sau khi chuẩn hóa (loại bỏ Cty, TNHH, TM, DV...)
+      // 3. Fallback khi tên sau chuẩn hóa bị rỗng (tên toàn từ chung)
       const supClean = cleanCompanyName(supName);
-      if (sellerClean && supClean) {
-        if (sellerClean === supClean) return true;
-        if (sellerClean.length >= 4 && supClean.length >= 4 && (sellerClean.includes(supClean) || supClean.includes(sellerClean))) return true;
-        if (calculateSimilarity(sellerClean, supClean) >= 0.75) return true;
-        return false;
+      if (!sellerClean || !supClean) {
+        return calculateSimilarity(sellerLower, supName) >= 0.85;
       }
-
-      // 4. Fallback khi tên sau chuẩn hóa bị rỗng (tên toàn từ chung)
-      const sim = calculateSimilarity(sellerLower, supName);
-      return sim >= 0.85;
+      return false;
     });
 
     if (matchedSup) {
@@ -462,6 +445,15 @@ app.post('/api/tools/parse-invoice', requireAdmin, uploadInvoice.array('files', 
       } catch (_) {}
     }
     const reservedCodes = new Set(reservedArr);
+    let sessionReceipts = [];
+    if (req.body && req.body.sessionReceipts) {
+      try {
+        const parsedSession = typeof req.body.sessionReceipts === 'string'
+          ? JSON.parse(req.body.sessionReceipts)
+          : req.body.sessionReceipts;
+        if (Array.isArray(parsedSession)) sessionReceipts = parsedSession;
+      } catch (_) {}
+    }
 
     const [{ products: systemProducts, suppliers: systemSuppliers }, existingReceipts] = await Promise.all([
       getFreshProductsAndSuppliers(),
@@ -469,12 +461,14 @@ app.post('/api/tools/parse-invoice', requireAdmin, uploadInvoice.array('files', 
     ]);
 
     function attachReceiptResolution(inv) {
-      const resolution = resolveReceiptCodeForInvoice(inv, existingReceipts, reservedCodes);
+      const resolution = resolveReceiptCodeForInvoice(inv, existingReceipts, reservedCodes, { sessionReceipts });
       inv.resolvedDocumentNumber = resolution.resolvedDocumentNumber;
       inv.originalDocumentNumber = resolution.originalDocumentNumber;
       inv.wasCodeAdjusted = resolution.wasCodeAdjusted;
       inv.adjustmentReason = resolution.adjustmentReason;
+      inv.duplicateWarning = resolution.duplicateWarning || null;
       inv.isDuplicateInInventory = resolution.isDuplicate;
+      inv.isDuplicateInBatch = Boolean(resolution.isDuplicateInBatch);
       inv.duplicateReceipt = resolution.duplicateReceipt;
     }
 
@@ -766,11 +760,6 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
     const suppliersList = suppliers;
     const systemProducts = products;
 
-    const normalizeName = (str) => {
-      if (!str) return '';
-      return str.toLowerCase().replace(/\s+/g, ' ').replace(/[.,-]/g, '').trim();
-    };
-
     const sampleRow = worksheet.getRow(dataStartRow);
     const importTypeCol = colIndices.importType || 1;
     const defaultImportType = sampleRow.getCell(importTypeCol).value;
@@ -803,20 +792,23 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
     const resolvedDocNumbers = [];
     let anyAdjusted = false;
     let anyDuplicate = false;
+    const sessionReceipts = [];
 
     for (const inv of invoices) {
-      const resolution = resolveReceiptCodeForInvoice(inv, existingReceipts, reservedCodes);
+      const resolution = resolveReceiptCodeForInvoice(inv, existingReceipts, reservedCodes, { sessionReceipts });
       const documentNumber = resolution.resolvedDocumentNumber;
       resolvedDocNumbers.push(documentNumber);
       if (resolution.wasCodeAdjusted) anyAdjusted = true;
       if (resolution.isDuplicate) anyDuplicate = true;
 
-      const sellerNameNormalized = normalizeName(inv.sellerName);
-      const foundSupplier = suppliersList.find(s => {
-        const supNorm = normalizeName(s.name);
-        if (!supNorm) return false;
-        const sim = calculateSimilarity(supNorm, sellerNameNormalized);
-        return supNorm === sellerNameNormalized || sim >= 0.8 || supNorm.includes(sellerNameNormalized) || sellerNameNormalized.includes(supNorm);
+      const matchedByCode = inv.matchedSupplier && inv.matchedSupplier.code
+        ? suppliersList.find(s => s.code === inv.matchedSupplier.code)
+        : null;
+      const invTaxClean = cleanTaxCode(inv.taxCode);
+      const foundSupplier = matchedByCode || suppliersList.find(s => {
+        const supTax = cleanTaxCode(s.tax_code);
+        if (invTaxClean && supTax && invTaxClean === supTax) return true;
+        return isSupplierNameMatch(inv.sellerName, s.name);
       });
 
       let supplierCode = 'NCC_MOI';
@@ -913,7 +905,7 @@ app.post('/api/tools/export-inventory', requireAdmin, async (req, res) => {
         if (colIndices.price) row.getCell(colIndices.price).value = price;
         if (colIndices.amount) row.getCell(colIndices.amount).value = amount;
 
-        const taxRate = p.taxPercent !== undefined ? Number(p.taxPercent) : 0;
+        const taxRate = p.taxPercent !== undefined ? parseCleanNum(p.taxPercent) : 0;
         const taxAmt = Math.round(amount * taxRate / 100);
 
         if (colIndices.discountPercent) row.getCell(colIndices.discountPercent).value = 0;

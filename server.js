@@ -30,6 +30,9 @@ const { sendOrderNotification, testEmailConnection } = require('./lib/mailer');
 const {
   loadExistingReceiptsForCheck,
   resolveReceiptCodeForInvoice,
+  parseCleanNum,
+  classifyTaxOrCqt,
+  isSupplierNameMatch,
 } = require('./lib/receipt-code');
 let vercelWaitUntil = null;
 try {
@@ -2588,20 +2591,7 @@ const uploadExcelFile = multer({
 });
 
 function parseCleanNumber(val) {
-  if (val === undefined || val === null) return 0;
-  if (typeof val === 'number') return val;
-  let str = String(val).replace(/[^0-9.,-]/g, '').trim();
-  const lastDot = str.lastIndexOf('.');
-  const lastComma = str.lastIndexOf(',');
-  if (lastComma > lastDot) {
-    str = str.replace(/\./g, '').replace(/,/g, '.');
-  } else if (lastDot > lastComma) {
-    str = str.replace(/,/g, '');
-  } else {
-    str = str.replace(/[.,]/g, '');
-  }
-  const num = parseFloat(str);
-  return isNaN(num) ? 0 : num;
+  return parseCleanNum(val);
 }
 
 app.post('/api/admin/inventory/import-receipt', requireAdmin, uploadExcelFile.single('file'), async (req, res) => {
@@ -3098,12 +3088,37 @@ app.post('/api/admin/inventory/save-from-invoice', requireAdmin, async (req, res
   }
 
   try {
+    // --- Load fresh suppliers for matching ---
+    let suppliersList = [...suppliers];
+    if (IS_VERCEL) {
+      try {
+        const { rows } = await sql`SELECT value FROM app_settings WHERE key = 'suppliers'`;
+        if (rows.length > 0) suppliersList = JSON.parse(rows[0].value);
+      } catch (e) { /* ignore */ }
+    }
+
+    const invTaxInfo = classifyTaxOrCqt(invoiceData.taxCode);
+    const matchedByCode = invoiceData.matchedSupplier && invoiceData.matchedSupplier.code
+      ? suppliersList.find(s => s.code === invoiceData.matchedSupplier.code)
+      : null;
+    const foundSupplier = matchedByCode || suppliersList.find(s => {
+      const supTaxInfo = classifyTaxOrCqt(s.tax_code);
+      if (invTaxInfo.type === 'mst' && supTaxInfo.type === 'mst' && invTaxInfo.value === supTaxInfo.value) {
+        return true;
+      }
+      return isSupplierNameMatch(invoiceData.sellerName, s.name);
+    });
+
+    const invoiceForCheck = (!invoiceData.matchedSupplier && foundSupplier)
+      ? { ...invoiceData, matchedSupplier: { code: foundSupplier.code, name: foundSupplier.name, tax_code: foundSupplier.tax_code } }
+      : invoiceData;
+
     const existingReceipts = await loadExistingReceiptsForCheck({
       sql,
       isVercel: IS_VERCEL,
       localReceipts: stockReceipts,
     });
-    const resolution = resolveReceiptCodeForInvoice(invoiceData, existingReceipts);
+    const resolution = resolveReceiptCodeForInvoice(invoiceForCheck, existingReceipts);
     const { invoiceNum, serial, taxCode } = resolution.summary;
 
     if (!invoiceNum && !serial) {
@@ -3117,34 +3132,13 @@ app.post('/api/admin/inventory/save-from-invoice', requireAdmin, async (req, res
         isDuplicate: true,
         existingReceipt: dupInfo,
         receipt_code: resolution.resolvedDocumentNumber,
+        duplicateWarning: resolution.duplicateWarning || null,
         message: `Hóa đơn này [Chứng từ: ${resolution.resolvedDocumentNumber}${dupInfo.import_date ? ` · Ngày: ${dupInfo.import_date}` : ''}] đã tồn tại với thông tin trùng khớp trong hệ thống!`
       });
     }
 
-    // Nếu trùng mã gốc với một phiếu KHÁC thông tin (vd Số HĐ N/A), tự động dùng mã đã gắn ngày (VD: 2C26MAB0211)
+    // Nếu trùng mã gốc với một phiếu KHÁC thông tin (vd Số HĐ N/A hoặc khác NCC), tự động dùng mã đã gắn ngày (VD: 2C26MAB021126)
     const receipt_code = resolution.resolvedDocumentNumber;
-
-    // --- Load fresh suppliers for matching ---
-    let suppliersList = [...suppliers];
-    if (IS_VERCEL) {
-      try {
-        const { rows } = await sql`SELECT value FROM app_settings WHERE key = 'suppliers'`;
-        if (rows.length > 0) suppliersList = JSON.parse(rows[0].value);
-      } catch (e) { /* ignore */ }
-    }
-
-    const normalizeNameStr = (str) => {
-      if (!str) return '';
-      return str.toLowerCase().replace(/\s+/g, ' ').replace(/[.,-]/g, '').trim();
-    };
-
-    const sellerNameNormalized = normalizeNameStr(invoiceData.sellerName);
-    const foundSupplier = suppliersList.find(s => {
-      const supNorm = normalizeNameStr(s.name);
-      if (!supNorm) return false;
-      const sim = calculateSimilarity(supNorm, sellerNameNormalized);
-      return supNorm === sellerNameNormalized || sim >= 0.8 || supNorm.includes(sellerNameNormalized) || sellerNameNormalized.includes(supNorm);
-    });
 
     let supplierName = invoiceData.sellerName || '';
     if (foundSupplier) {
