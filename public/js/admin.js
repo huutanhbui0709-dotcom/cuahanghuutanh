@@ -8430,24 +8430,24 @@ async function openInventoryReceiptDetail(id) {
     detailBody.innerHTML = `
       <div class="space-y-4">
         <!-- Info Cards (Stitch Style) -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 text-xs">
-          <div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 text-xs">
+          <div class="md:col-span-3">
             <span class="text-slate-400 block mb-0.5 text-[11px] font-bold uppercase tracking-wider">Mã chứng từ</span>
-            <span class="font-mono font-extrabold text-slate-900 dark:text-amber-400 text-sm">${receipt.receipt_code}</span>
+            <span class="font-mono font-extrabold text-slate-900 dark:text-amber-400 text-sm break-all">${escapeHtml(receipt.receipt_code || '')}</span>
           </div>
-          <div>
+          <div class="md:col-span-2">
             <span class="text-slate-400 block mb-0.5 text-[11px] font-bold uppercase tracking-wider">Ngày nhập kho</span>
-            <strong class="font-bold text-slate-800 dark:text-slate-200">${fileDate}</strong>
-            <span class="block text-slate-400 text-[10px] mt-0.5">Tạo: ${systemDate}</span>
+            <strong class="font-bold text-slate-800 dark:text-slate-200">${escapeHtml(fileDate)}</strong>
+            <span class="block text-slate-400 text-[10px] mt-0.5">Tạo: ${escapeHtml(systemDate)}</span>
           </div>
-          <div>
+          <div class="sm:col-span-2 md:col-span-5">
             <span class="text-slate-400 block mb-0.5 text-[11px] font-bold uppercase tracking-wider">Nhà cung cấp</span>
-            <div class="font-bold text-slate-900 dark:text-white truncate">${receipt.supplier_name || 'N/A'}</div>
+            <div class="font-bold text-slate-900 dark:text-white break-words whitespace-normal leading-snug">${escapeHtml(receipt.supplier_name || 'N/A')}</div>
           </div>
-          <div>
+          <div class="md:col-span-2">
             <span class="text-slate-400 block mb-0.5 text-[11px] font-bold uppercase tracking-wider">Kho nhập</span>
             <span class="inline-flex items-center gap-1 font-bold text-slate-800 dark:text-slate-200">
-              <i class="fa-solid fa-warehouse text-amber-500 text-[10px]"></i> ${receipt.warehouse_name || 'Kho chính'}
+              <i class="fa-solid fa-warehouse text-amber-500 text-[10px]"></i> ${escapeHtml(receipt.warehouse_name || 'Kho chính')}
             </span>
           </div>
         </div>
